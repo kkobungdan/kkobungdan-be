@@ -274,6 +274,7 @@ Swagger UI는 `/docs`, OpenAPI JSON은 `/openapi.json`에서 확인한다.
 | ordererConfirmedAt | string, null | 행님이 임무 완료를 확인한 시각 |
 | disputedAt | string, null | 분쟁 접수 시각 |
 | resolvedAt | string, null | 분쟁 해결 시각 |
+| chatRoomId | number, null | 이 지원의 채팅방 ID. 지원할 때 만들어지므로 항상 값이 있다. 채팅방이 없는 데이터 이상이면 null |
 | createdAt | string | Offer 생성 시각 |
 
 ### OfferSummaryResponse
@@ -296,11 +297,12 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | ordererConfirmedAt | string, null | 행님이 임무 완료를 확인한 시각 |
 | disputedAt | string, null | 분쟁 접수 시각 |
 | resolvedAt | string, null | 분쟁 해결 시각 |
+| chatRoomId | number, null | 이 지원의 채팅방 ID. 지원할 때 만들어지므로 항상 값이 있다. 채팅방이 없는 데이터 이상이면 null |
 | createdAt | string | Offer 생성 시각 |
 
 ### OfferDetailResponse
 
-상세 조회에서는 `OfferSummaryResponse`와 동일한 필드에 다음 필드를 추가로 반환한다.
+상세 조회에서는 `OfferSummaryResponse`와 동일한 필드(`chatRoomId` 포함)에 다음 필드를 추가로 반환한다.
 
 | 필드 | 타입 | 설명 |
 |------|------|------|
@@ -331,6 +333,8 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | proposalId | number | 요청 ID |
 | offerId | number | 지원 ID |
 | proposalTitle | string | 요청 제목 |
+| errandFee | number | 요청 심부름비. `ProposalDetailResponse.errandFee`와 같다 |
+| deadline | string | 요청 마감 시각. `ProposalDetailResponse.deadline`과 같다 |
 | myRole | string | 이 채팅방에서 나의 역할 (`ORDERER`, `RUNNER`) |
 | partnerId | string | 상대 사용자 ID |
 | partnerName | string | 상대 이름. 탈퇴했으면 `"탈퇴한 사용자"` |
@@ -606,7 +610,7 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 
 | 기능 | Method | Path | 인증 | 성공 상태 | 응답 data |
 |------|--------|------|------|-----------|-----------|
-| 채팅 목록 조회 | `GET` | `/v1/chat-room?cursor=&size=` | 필요 | `200 OK` | `ChatRoomListResponse` |
+| 채팅 목록 조회 | `GET` | `/v1/chat-room?proposalId=&cursor=&size=` | 필요 | `200 OK` | `ChatRoomListResponse`. `proposalId`를 주면 그 요청의 내 채팅방만 (정렬·페이지는 같다) |
 | 채팅방 상세 조회 | `GET` | `/v1/chat-room/{roomId}` | 필요. 채팅방 참여자만 가능 | `200 OK` | `ChatRoomDetailResponse` |
 | 채팅 조회 | `GET` | `/v1/chat-room/{roomId}/messages?beforeSeq=&afterSeq=` | 필요. 채팅방 참여자만 가능 | `200 OK` | `ChatMessageListResponse` |
 | 채팅 전송 | `POST` | `/v1/chat-room/{roomId}/messages` | 필요. 채팅방 참여자만 가능 | `201 Created` | `ChatMessageResponse` |

@@ -244,10 +244,10 @@
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| GET | `/v1/chat-room` | 내 채팅방 목록 (마지막 채팅 최신순, 커서 페이지) |
+| GET | `/v1/chat-room?proposalId=` | 내 채팅방 목록 (마지막 채팅 최신순, 커서 페이지). `proposalId`를 주면 그 요청의 내 채팅방만 |
 | GET | `/v1/chat-room/unread-count` | 채팅방별 안읽음 수와 합계 |
 | POST | `/v1/chat-room/read-all` | 전체 읽음 |
-| GET | `/v1/chat-room/{roomId}` | 채팅방 상세 (상태, 상대, 요청·지원 상태, 내·상대 읽음 위치) |
+| GET | `/v1/chat-room/{roomId}` | 채팅방 상세 (상태, 상대, 요청·지원 상태, 요청 심부름비·마감, 내·상대 읽음 위치) |
 | GET | `/v1/chat-room/{roomId}/messages?beforeSeq=&size=30` | 이전 채팅 (처음은 최근 30개) |
 | GET | `/v1/chat-room/{roomId}/messages?afterSeq=` | 놓친 채팅 복구 |
 | POST | `/v1/chat-room/{roomId}/messages` | 채팅 전송 `{clientMessageId, content}` |

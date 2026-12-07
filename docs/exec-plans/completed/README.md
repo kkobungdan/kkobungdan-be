@@ -33,3 +33,4 @@
 - [`2026-09-29-rds-to-ec2-mysql.md`](./2026-09-29-rds-to-ec2-mysql.md): RDS를 걷어내고 STAGING·PROD DB를 같은 EC2의 MySQL 컨테이너(별도 compose `orderrun-db`)로 이전, 매시/일일 S3 백업, Docker Hub namespace `orderrun` 전환
 - [`2026-11-18-notification-chat-unification.md`](./2026-11-18-notification-chat-unification.md): 지원 전은 요청 상세로 가는 푸시 알림, 지원 후는 채팅방으로 가는 시스템 채팅으로 전달 통합
 - [`2026-11-18-nginx-recreate-on-config-change.md`](./2026-11-18-nginx-recreate-on-config-change.md): 배포 때 nginx 설정이 바뀌었으면 `nginx -t` 검사 후 다시 만들기, ssh heredoc stdin 문제 수정
+- [`2026-12-07-chat-ios-api-requests.md`](./2026-12-07-chat-ios-api-requests.md): iOS 채팅 API 요청 반영 (지원 응답 `chatRoomId`, 채팅 목록 `proposalId` 필터, 채팅방 상세 심부름비·마감)

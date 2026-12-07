@@ -127,3 +127,6 @@
 | CHAT-TS-112 | CHAT-REQ-030, NOTI-REQ-001 | Given 지원 후 매칭 전 취소된 요청 / When 환불 완료 / Then 닫힌 모든 기존 채팅방에 안내가 한 번씩 생기고 별도 알림은 없다 | integration | `test_chat_notification_integration.py::test_before_match_refund_in_existing_rooms` |
 | CHAT-TS-113 | CHAT-REQ-030, NOTI-REQ-001 | Given 기존 알림을 받던 사건 / When 시스템 채팅 조회·푸시 / Then 기존 제목·본문을 정확하게 유지하고 roomId로 이동한다 | integration | `test_chat_notification_integration.py::test_system_copy_and_push_replace_notifications` |
 | CHAT-TS-114 | CHAT-REQ-030, NOTI-REQ-001 | Given 지원 후 요청 / When 취소·환불 안내 기록 도중 예외 / Then 업무·알림·채팅·outbox가 함께 롤백된다 | integration | `test_chat_notification_integration.py::test_notice_failure_rolls_back_business_change` |
+| CHAT-TS-115 | CHAT-REQ-031 | Given 꼬붕이 첫 인사와 함께 지원 / When 행님이 지원자 목록·지원 상세를, 꼬붕이 내 지원 목록을 조회 / Then 모든 응답의 `chatRoomId`가 그 지원의 채팅방 ID다 | integration | `api` |
+| CHAT-TS-116 | CHAT-REQ-031, CHAT-REQ-014 | Given 행님·꼬붕 역할로 여러 요청에 채팅방이 있음 / When `proposalId`로 채팅 목록 조회 / Then 그 요청의 내 채팅방만 목록과 같은 순서로 오고, 닫힌 채팅방도 포함하며, 내 채팅방이 없는 요청이면 빈 목록이다 | integration | `api` |
+| CHAT-TS-117 | CHAT-REQ-031 | Given 채팅방 / When 행님·꼬붕이 채팅방 상세 조회 / Then 요청의 `errandFee`와 `deadline`이 요청 상세와 같다 | integration | `api` |
