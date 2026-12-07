@@ -46,6 +46,11 @@ class OfferResponse(BaseModel):
     orderer_confirmed_at: datetime | None = Field(None, serialization_alias="ordererConfirmedAt")
     disputed_at: datetime | None = Field(None, serialization_alias="disputedAt")
     resolved_at: datetime | None = Field(None, serialization_alias="resolvedAt")
+    chat_room_id: int | None = Field(
+        None,
+        serialization_alias="chatRoomId",
+        description="이 지원의 채팅방 ID. 지원할 때 만들어지므로 항상 값이 있다. 채팅방이 없는 데이터 이상이면 null",
+    )
     created_at: datetime = Field(..., serialization_alias="createdAt")
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -68,6 +73,11 @@ class OfferSummaryResponse(BaseModel):
     orderer_confirmed_at: datetime | None = Field(None, serialization_alias="ordererConfirmedAt")
     disputed_at: datetime | None = Field(None, serialization_alias="disputedAt")
     resolved_at: datetime | None = Field(None, serialization_alias="resolvedAt")
+    chat_room_id: int | None = Field(
+        None,
+        serialization_alias="chatRoomId",
+        description="이 지원의 채팅방 ID. 지원할 때 만들어지므로 항상 값이 있다. 채팅방이 없는 데이터 이상이면 null",
+    )
     created_at: datetime = Field(..., serialization_alias="createdAt")
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -90,6 +100,11 @@ class OfferDetailResponse(BaseModel):
     orderer_confirmed_at: datetime | None = Field(None, serialization_alias="ordererConfirmedAt")
     disputed_at: datetime | None = Field(None, serialization_alias="disputedAt")
     resolved_at: datetime | None = Field(None, serialization_alias="resolvedAt")
+    chat_room_id: int | None = Field(
+        None,
+        serialization_alias="chatRoomId",
+        description="이 지원의 채팅방 ID. 지원할 때 만들어지므로 항상 값이 있다. 채팅방이 없는 데이터 이상이면 null",
+    )
     open_chat_url: str | None = Field(None, serialization_alias="openChatUrl")
     created_at: datetime = Field(..., serialization_alias="createdAt")
 

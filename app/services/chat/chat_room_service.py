@@ -56,6 +56,8 @@ class ChatRoomService:
             proposal_id=room.proposal_id,
             offer_id=room.offer_id,
             proposal_title=proposal.title,
+            errand_fee=proposal.errand_fee,
+            deadline=proposal.deadline,
             my_role=role,
             partner_id=partner_id,
             partner_name=display_name(partner),
@@ -96,15 +98,24 @@ def _decode_cursor(cursor: str) -> tuple[datetime, int]:
         raise api_error(AppError.VALIDATION_ERROR, "cursor 값이 올바르지 않습니다.") from exc
 
 
-def list_rooms(db: Session, user_id: str, cursor: str | None, size: int = DEFAULT_LIST_SIZE) -> ChatRoomListResponse:
+def list_rooms(
+    db: Session,
+    user_id: str,
+    cursor: str | None,
+    size: int = DEFAULT_LIST_SIZE,
+    proposal_id: int | None = None,
+) -> ChatRoomListResponse:
     """내가 참여한 채팅방(행님·꼬붕 역할 모두)을 마지막 채팅이 최신인 순서로 돌려준다.
 
     채팅이 없는 채팅방은 생성 시각으로 줄을 선다. 목록 조회는 읽음 상태를 바꾸지 않는다.
+    proposal_id를 주면 그 요청의 내 채팅방만 같은 순서·페이지로 돌려준다(CHAT-REQ-031).
     """
     sort_at = func.coalesce(ChatRoom.last_message_at, ChatRoom.created_at)
     query = db.query(ChatRoom, sort_at.label("sort_at")).filter(
         or_(ChatRoom.orderer_id == user_id, ChatRoom.runner_id == user_id)
     )
+    if proposal_id is not None:
+        query = query.filter(ChatRoom.proposal_id == proposal_id)
     if cursor:
         cursor_at, cursor_id = _decode_cursor(cursor)
         query = query.filter(or_(sort_at < cursor_at, and_(sort_at == cursor_at, ChatRoom.id < cursor_id)))

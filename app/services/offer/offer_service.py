@@ -11,7 +11,7 @@ from app.events.base import EventBus
 from app.events.execution_events import DisputeRaisedByRunnerEvent, MeetingConfirmedByRunnerEvent
 from app.events.offer_events import OfferAcceptedEvent, OfferCreatedEvent
 from app.models.dispute_survey import DisputeSurveyTargetType
-from app.models.chat import ChatRole
+from app.models.chat import ChatRole, ChatRoom
 from app.models.dispute_evidence import DisputeEvidence
 from app.models.offer import Offer, OfferStatus
 from app.models.proposal import Proposal, ProposalStatus
@@ -123,6 +123,7 @@ class OfferService:
             "orderer_confirmed_at": offer.orderer_confirmed_at,
             "disputed_at": offer.disputed_at,
             "resolved_at": offer.resolved_at,
+            "chat_room_id": db.query(ChatRoom.id).filter(ChatRoom.offer_id == offer.id).scalar(),
             "created_at": offer.created_at,
         }
 

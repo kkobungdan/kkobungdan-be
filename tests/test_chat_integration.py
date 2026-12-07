@@ -2563,3 +2563,87 @@ def test_new_offer_during_backfill_gets_exactly_one_room_with_its_chats(parallel
     kinds = [(m.type.value, m.system_event.value if m.system_event else None) for m in db.query(ChatMessage).filter(ChatMessage.room_id == new_room.id).order_by(ChatMessage.seq)]
     assert kinds == [("SYSTEM", "OFFER_CREATED"), ("USER", None)]
     assert db.query(ChatRoom).filter(ChatRoom.offer_id == legacy.id).count() == 1
+
+
+# ================================================================== 앱 화면에서 채팅방 찾기와 요청 요약 (CHAT-REQ-031)
+
+
+@pytest.mark.scenario("CHAT-TS-115")
+def test_offer_responses_carry_the_offers_chat_room_id(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01079000001", "꼬붕 하나")
+    proposal = factory.proposal(sample_user.id, ProposalStatus.POSTED)
+
+    created = client.post("/v1/offer", json=offer_payload(proposal.id), headers=factory.headers_for(runner))
+    assert created.status_code == 201, created.json()
+    offer_id = created.json()["data"]["id"]
+    room_id = room_for_offer(db, offer_id).id
+    assert created.json()["data"]["chatRoomId"] == room_id
+
+    applicants = client.get("/v1/offer", params={"proposalId": proposal.id}, headers=factory.headers_for(sample_user))
+    assert applicants.status_code == 200, applicants.json()
+    assert [(o["id"], o["chatRoomId"]) for o in applicants.json()["data"]] == [(offer_id, room_id)]
+
+    for viewer in (sample_user, runner):
+        detail = client.get(f"/v1/offer/{offer_id}", headers=factory.headers_for(viewer))
+        assert detail.status_code == 200, detail.json()
+        assert detail.json()["data"]["chatRoomId"] == room_id
+
+    own = client.get("/v1/offer/own", headers=factory.headers_for(runner))
+    assert own.status_code == 200, own.json()
+    assert [(o["id"], o["chatRoomId"]) for o in own.json()["data"]["content"]] == [(offer_id, room_id)]
+
+
+@pytest.mark.scenario("CHAT-TS-116")
+def test_chat_list_filtered_by_proposal_returns_only_my_rooms_of_that_proposal(client, db, factory, sample_user):
+    from app.models.chat import ChatRoomStatus
+
+    runner_a = runner_with_account(factory, "01079000002", "꼬붕 A")
+    runner_b = runner_with_account(factory, "01079000003", "꼬붕 B")
+    stranger = runner_with_account(factory, "01079000004", "남")
+
+    # 내 요청 하나에 꼬붕 둘이 지원 — 하나는 닫힌 채팅방
+    from app.services.chat.chat_lifecycle import ChatLifecycle
+
+    proposal = factory.proposal(sample_user.id, ProposalStatus.OFFERED, title="내 요청")
+    room_a = ChatLifecycle.on_offer_created(db, factory.offer(proposal.id, runner_a.id), proposal, GREETING)
+    room_b = ChatLifecycle.on_offer_created(db, factory.offer(proposal.id, runner_b.id), proposal, GREETING)
+    room_a.last_message_at = datetime(2026, 12, 1, 0, 0, 0)
+    room_b.last_message_at = datetime(2026, 12, 2, 0, 0, 0)
+    room_a.status = ChatRoomStatus.CLOSED
+    db.commit()
+    # 같은 사용자의 다른 요청 채팅방(행님·꼬붕)과 남의 채팅방은 빠져야 한다
+    setup_room(db, factory, sample_user, runner_a, title="다른 내 요청")
+    factory.settlement_account(sample_user)
+    my_offer_room = setup_room(db, factory, stranger, sample_user, title="남의 요청에 내 지원")
+    setup_room(db, factory, stranger, runner_b, title="남의 요청")
+
+    as_orderer = chat_list(client, factory, sample_user, proposalId=proposal.id)
+    assert [room["id"] for room in as_orderer["content"]] == [room_b.id, room_a.id]
+    assert {room["proposalId"] for room in as_orderer["content"]} == {proposal.id}
+    assert as_orderer["content"][1]["status"] == "CLOSED"
+    assert as_orderer["nextCursor"] is None
+
+    first = chat_list(client, factory, sample_user, proposalId=proposal.id, size=1)
+    second = chat_list(client, factory, sample_user, proposalId=proposal.id, size=1, cursor=first["nextCursor"])
+    assert [r["id"] for r in first["content"] + second["content"]] == [room_b.id, room_a.id]
+    assert second["nextCursor"] is None
+
+    as_runner = chat_list(client, factory, sample_user, proposalId=my_offer_room.proposal_id)
+    assert [(room["id"], room["myRole"]) for room in as_runner["content"]] == [(my_offer_room.id, "RUNNER")]
+
+    assert chat_list(client, factory, runner_a, proposalId=proposal.id)["content"][0]["id"] == room_a.id
+    assert chat_list(client, factory, stranger, proposalId=proposal.id) == {"content": [], "nextCursor": None}
+
+
+@pytest.mark.scenario("CHAT-TS-117")
+def test_room_detail_carries_the_proposals_errand_fee_and_deadline(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01079000005", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+
+    proposal = client.get(f"/v1/proposal/{room.proposal_id}", headers=factory.headers_for(sample_user))
+    assert proposal.status_code == 200, proposal.json()
+    expected = {key: proposal.json()["data"][key] for key in ("errandFee", "deadline")}
+
+    for viewer in (sample_user, runner):
+        detail = room_detail(client, factory, room.id, viewer)
+        assert {key: detail[key] for key in ("errandFee", "deadline")} == expected

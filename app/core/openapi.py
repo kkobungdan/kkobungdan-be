@@ -487,6 +487,7 @@ OFFER_EXAMPLE = {
     "ordererConfirmedAt": None,
     "disputedAt": None,
     "resolvedAt": None,
+    "chatRoomId": 42,
     "createdAt": EXAMPLE_CREATED_AT,
 }
 OFFER_WAITING_EXAMPLE = OFFER_EXAMPLE
@@ -1101,6 +1102,8 @@ CHAT_ROOM_DETAIL_EXAMPLE = {
         "proposalId": 1,
         "offerId": 10,
         "proposalTitle": "편의점 담배 심부름",
+        "errandFee": 5000,
+        "deadline": EXAMPLE_DEADLINE,
         "myRole": "ORDERER",
         "partnerId": EXAMPLE_RUNNER_ID,
         "partnerName": EXAMPLE_RUNNER_NAME,
