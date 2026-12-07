@@ -55,17 +55,19 @@ ROOM_ERRORS = error_responses(
     description=(
         "행님·꼬붕 역할과 관계없이 내가 참여한 모든 채팅방을 마지막 채팅이 최신인 순서로 조회합니다. "
         "채팅이 없는 채팅방은 생성 시각으로 정렬합니다. 목록 조회는 읽음 처리하지 않습니다. "
-        "다음 페이지는 응답의 nextCursor를 cursor로 넘겨 조회합니다."
+        "다음 페이지는 응답의 nextCursor를 cursor로 넘겨 조회합니다. "
+        "proposalId를 주면 그 요청에 걸린 내 채팅방만 같은 순서·페이지로 조회합니다. 내 채팅방이 없는 요청이면 빈 목록입니다."
     ),
     responses={200: success_response(CHAT_ROOM_LIST_EXAMPLE), **error_responses(AppError.INVALID_TOKEN, AppError.VALIDATION_ERROR)},
 )
 def list_chat_rooms(
+    proposal_id: int | None = Query(None, gt=0, alias="proposalId", description="이 요청의 내 채팅방만 조회"),
     cursor: str | None = Query(None, max_length=200, description="이전 응답의 nextCursor"),
     size: int = Query(20, ge=1, le=50, description="페이지 크기"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ApiResponse[ChatRoomListResponse]:
-    return ApiResponse(success=True, data=list_rooms(db, current_user.id, cursor, size), message="Success")
+    return ApiResponse(success=True, data=list_rooms(db, current_user.id, cursor, size, proposal_id=proposal_id), message="Success")
 
 
 # 고정 경로(/unread-count, /read-all)는 /{room_id}보다 먼저 등록한다.

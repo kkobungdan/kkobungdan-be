@@ -67,8 +67,10 @@ def test_create_offer_with_greeting_marks_proposal_offered(client, db, factory, 
         "ordererConfirmedAt": None,
         "disputedAt": None,
         "resolvedAt": None,
+        "chatRoomId": body["data"]["chatRoomId"],
         "createdAt": body["data"]["createdAt"],
     }
+    assert isinstance(body["data"]["chatRoomId"], int)
 
     db.refresh(proposal)
     offer = db.query(Offer).filter(Offer.id == body["data"]["id"]).one()

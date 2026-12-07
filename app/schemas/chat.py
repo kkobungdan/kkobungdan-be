@@ -20,6 +20,8 @@ class ChatRoomDetailResponse(BaseModel):
     proposal_id: int = Field(..., serialization_alias="proposalId")
     offer_id: int = Field(..., serialization_alias="offerId")
     proposal_title: str = Field(..., serialization_alias="proposalTitle", description="요청 제목")
+    errand_fee: int = Field(..., serialization_alias="errandFee", description="요청 심부름비. 요청 상세의 errandFee와 같다")
+    deadline: datetime = Field(..., description="요청 마감 시각. 요청 상세의 deadline과 같다")
     my_role: ChatRole = Field(..., serialization_alias="myRole", description="이 채팅방에서 나의 역할")
     partner_id: str = Field(..., serialization_alias="partnerId")
     partner_name: str = Field(..., serialization_alias="partnerName", description="상대 이름. 탈퇴했으면 '탈퇴한 사용자'")
