@@ -29,6 +29,7 @@ from app.models.user import (
 from app.schemas.user import UserWithdrawalRequest
 from app.services.sms_service import get_sms_sender
 from app.services.proposal.proposal_service import ProposalService
+from app.services.user_auth.phone_verification import settings as phone_verification_settings
 from app.services.user_auth.phone_verification import (
     DEMO_LOGIN_PHONE,
     VERIFICATION_CODE_MAX_ATTEMPTS,
@@ -237,6 +238,37 @@ def test_demo_login_uses_fixed_code_without_sending_sms(client, db, sms_sender):
     user = db.query(User).filter(User.phone == DEMO_LOGIN_PHONE).first()
     assert user is not None
     assert user.name == "오더런 데모"
+
+
+@pytest.mark.scenario("AUTH-TS-053")
+def test_staging_dummy_account_logs_in_with_fixed_code_without_sms(client, db, sms_sender, monkeypatch):
+    # given: staging 환경에 가입된 더미 계정
+    monkeypatch.setattr(phone_verification_settings, "app_env", "staging")
+    dummy_phone = "01090000097"
+    db.add(
+        User(
+            name="더미 97",
+            phone=dummy_phone,
+            phone_verified_at=utcnow_naive(),
+            last_login_at=None,
+            alarm_enabled=True,
+        )
+    )
+    db.commit()
+    sent_count = len(sms_sender.sent_messages)
+
+    # when: 더미 번호로 발송 후 고정 코드를 확인
+    send = client.post("/v1/auth/login/send", json={"phone": "010-9000-0097"})
+    assert send.status_code == 200
+    response = client.post(
+        "/v1/auth/login/confirm",
+        json={"phone": dummy_phone, "code": "123456"},
+    )
+
+    # then: SMS 없이 로그인 성공
+    assert response.status_code == 200
+    assert response.json()["data"]["accessToken"]
+    assert len(sms_sender.sent_messages) == sent_count
 
 
 @pytest.mark.scenario("AUTH-TS-006")

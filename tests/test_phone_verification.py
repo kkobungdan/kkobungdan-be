@@ -122,6 +122,27 @@ def test_demo_login_phone_rejects_signup_before_sms_service():
     verification_service.send.assert_not_called()
 
 
+@pytest.mark.scenario("AUTH-TS-052")
+@pytest.mark.parametrize(
+    ("app_env", "purpose", "phone", "expected"),
+    [
+        ("staging", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000001", "123456"),
+        ("staging", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000097", "123456"),
+        ("staging", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000100", "123456"),
+        ("STAGING", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000050", "123456"),
+        ("staging", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000000", None),
+        ("staging", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000101", None),
+        ("staging", phone_verification.PhoneVerificationPurpose.SIGNUP, "01090000097", None),
+        ("production", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000097", None),
+        ("development", phone_verification.PhoneVerificationPurpose.LOGIN, "01090000097", None),
+    ],
+)
+def test_staging_dummy_login_uses_fixed_code_only_in_staging(monkeypatch, app_env, purpose, phone, expected):
+    monkeypatch.setattr(phone_verification.settings, "app_env", app_env)
+
+    assert phone_verification.demo_verification_code(purpose, phone) == expected
+
+
 @pytest.mark.scenario("AUTH-TS-050")
 def test_access_token_expiration_is_converted_to_milliseconds(monkeypatch):
     monkeypatch.setattr(security.settings, "jwt_access_token_expire_minutes", 30)
