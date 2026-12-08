@@ -75,7 +75,7 @@ def test_openapi_operations_have_success_examples_and_standard_error_examples():
 
     for path, path_item in schema["paths"].items():
         for method, operation in path_item.items():
-            if method not in {"get", "post", "put", "patch", "delete"}:
+            if method not in {"get", "post", "put", "patch", "delete"} or operation.get("x-websocket"):
                 continue
 
             responses = operation["responses"]
@@ -567,10 +567,88 @@ def test_route_level_errors_are_documented_in_api_description():
 def test_internal_server_error_is_declared_on_every_operation():
     for path, path_item in app.openapi()["paths"].items():
         for method, operation in path_item.items():
-            if method not in {"get", "post", "put", "patch", "delete"}:
+            if method not in {"get", "post", "put", "patch", "delete"} or operation.get("x-websocket"):
                 continue
             examples = (
                 operation["responses"]["500"]["content"]["application/json"]["examples"]
             )
             codes = {example["value"]["error"]["code"] for example in examples.values()}
             assert "INTERNAL_SERVER_ERROR" in codes, f"{method.upper()} {path}"
+
+
+@pytest.mark.scenario("API-TS-038")
+def test_chat_websocket_path_is_documented():
+    operation = app.openapi()["paths"]["/v1/chat/ws"]["get"]
+
+    assert operation["x-websocket"] is True
+    assert operation["security"] == [{"HTTPBearer": []}]
+    assert set(operation["responses"]) == {"101", "403"}
+    assert operation["x-websocket-message"] == {"$ref": "#/components/schemas/ChatRealtimeEvent"}
+    for rule in ("4401", "1012", "30초", "version", "REST"):
+        assert rule in operation["description"]
+
+
+def _ref(name: str) -> dict:
+    return {"$ref": f"#/components/schemas/{name}"}
+
+
+def _nullable_ref(name: str) -> dict:
+    return {"anyOf": [_ref(name), {"type": "null"}]}
+
+
+@pytest.mark.scenario("API-TS-039")
+def test_chat_realtime_event_schemas_are_documented():
+    schemas = app.openapi()["components"]["schemas"]
+    expected = {
+        "ChatMessageCreatedEvent": ("chat.message.created", {"roomId": None, "message": _ref("ChatMessageResponse")}),
+        "ChatRoomUpdatedEvent": (
+            "chat.room.updated",
+            {
+                "roomId": None,
+                "status": _ref("ChatRoomStatus"),
+                "statusReason": _nullable_ref("ChatRoomStatusReason"),
+                "proposalStatus": _ref("ProposalStatus"),
+                "offerStatus": _ref("OfferStatus"),
+                "version": None,
+            },
+        ),
+        "ChatReadUpdatedEvent": ("chat.read.updated", {"roomId": None, "lastReadSeq": None, "version": None}),
+        "ChatUnreadUpdatedEvent": (
+            "chat.unread.updated",
+            {"roomId": None, "unreadCount": None, "totalUnreadCount": None},
+        ),
+        "ChatPingEvent": ("ping", {}),
+    }
+
+    for name, (event_type, fields) in expected.items():
+        schema = schemas[name]
+        properties = schema["properties"]
+        assert set(properties) == {"type", *fields}, name
+        assert set(schema["required"]) == {"type", *fields}, name
+        assert properties["type"]["const"] == event_type
+        assert properties["type"]["enum"] == [event_type]
+        for field, ref in fields.items():
+            if ref is None:
+                assert properties[field]["type"] == "integer", f"{name}.{field}"
+            else:
+                assert {key: properties[field][key] for key in ref} == ref, f"{name}.{field}"
+
+    assert "roomId" in schemas["ChatMessageResponse"]["required"]
+
+
+@pytest.mark.scenario("API-TS-040")
+def test_chat_realtime_event_union_is_discriminated_by_type():
+    union = app.openapi()["components"]["schemas"]["ChatRealtimeEvent"]
+
+    mapping = {
+        "chat.message.created": "ChatMessageCreatedEvent",
+        "chat.room.updated": "ChatRoomUpdatedEvent",
+        "chat.read.updated": "ChatReadUpdatedEvent",
+        "chat.unread.updated": "ChatUnreadUpdatedEvent",
+        "ping": "ChatPingEvent",
+    }
+    assert union["discriminator"] == {
+        "propertyName": "type",
+        "mapping": {event_type: _ref(name)["$ref"] for event_type, name in mapping.items()},
+    }
+    assert union["oneOf"] == [_ref(name) for name in mapping.values()]
