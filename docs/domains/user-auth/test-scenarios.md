@@ -8,6 +8,7 @@
 - 일반 회원가입/로그인 인증번호는 보안 난수 기반 6자리 값이고 발송된 값만 확인되는지 검증한다.
 - staging과 production의 로그인 데모 `01000000000`만 `123456`을 사용하고 SMS 공급자를 호출하지 않는지 검증한다.
 - 로그인 데모 번호의 회원가입 발송 요청도 SMS 없이 거절되는지 검증한다.
+- staging에서만 더미 계정 `01090000001`~`01090000100`이 SMS 없이 `123456`으로 로그인되는지 검증한다.
 - 인증번호 재발송이 이전 코드 유효기간 내에도 허용되고, 마지막 코드만 유효함을 검증한다.
 - 인증번호 발송이 5분당 3회로 제한되고, 기간 경과 및 인증 성공 시 다시 허용됨을 검증한다.
 - 모든 회원가입 번호와 일반 로그인 번호는 환경과 무관하게 `123456` 고정 우회를 허용하지 않는지 검증한다.
@@ -76,3 +77,5 @@
 | AUTH-TS-049 | 데모 로그인 번호의 회원가입은 SMS 호출 전에 거부된다 | `test_phone_verification.py::test_demo_login_phone_rejects_signup_before_sms_service` |
 | AUTH-TS-050 | access token 만료 시간은 밀리초로 변환된다 | `test_phone_verification.py::test_access_token_expiration_is_converted_to_milliseconds` |
 | AUTH-TS-051 | 휴대폰 인증 시각은 ORM이 관리한다 | `test_timestamps.py::test_auth_phone_verification_timestamps_are_orm_managed` |
+| AUTH-TS-052 | staging 더미 번호 로그인에만 고정 인증번호를 쓴다 | `test_phone_verification.py::test_staging_dummy_login_uses_fixed_code_only_in_staging` |
+| AUTH-TS-053 | staging 더미 계정은 SMS 없이 `123456`으로 로그인한다 | `test_user_auth_integration.py::test_staging_dummy_account_logs_in_with_fixed_code_without_sms` |

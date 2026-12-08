@@ -181,7 +181,7 @@
 
 ### 실시간 (CHAT-REQ-015~017·028)
 
-- 엔드포인트: `GET /v1/chat/ws` (WebSocket). `Authorization` 헤더의 access token을 검증하고 연결을 받는다. 토큰이 만료되면 연결을 거부하고, 연결 중 만료 시각이 되면 서버가 닫는다(close code `4401`).
+- 엔드포인트: `GET /v1/chat/ws` (WebSocket). `Authorization` 헤더의 access token을 검증하고 연결을 받는다. 토큰이 없거나 만료·잘못되면 연결을 받기 전에 거부하며, 이때 앱에는 close code가 아니라 핸드셰이크 실패(HTTP 403)로 보인다(받기 전에 닫으면 서버가 HTTP 403으로 응답한다). 연결 중 만료 시각이 되면 서버가 close code `4401`로 닫는다. 앱은 두 경우 모두 토큰을 갱신해 다시 연결한다.
 - 서버는 30초마다 ping을 보낸다. 앱은 받기만 한다.
 - 이벤트 (JSON, `type`으로 구분):
 

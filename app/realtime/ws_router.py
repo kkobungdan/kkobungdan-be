@@ -1,8 +1,10 @@
 """채팅 실시간 연결 `GET /v1/chat/ws` (CHAT-REQ-015·016).
 
-- `Authorization: Bearer <access token>`으로 인증한다. 없거나 만료·잘못된 토큰이면 close code 4401로 거부한다.
+- `Authorization: Bearer <access token>`으로 인증한다. 없거나 만료·잘못된 토큰이면 accept 전에 4401로 닫는데,
+  accept 전에 닫으면 서버(uvicorn)가 HTTP 403으로 응답하므로 앱에는 핸드셰이크 실패(403)로 보인다.
+  (TestClient에서는 close code 4401로 보인다.)
 - 받기 전용이다. 서버는 30초마다 `{"type": "ping"}`을 보내고, 토큰 만료 시각이 되면 4401로 닫는다.
-- 앱은 4401을 받으면 토큰을 갱신하고 다시 연결한 뒤, 놓친 것을 REST로 복구한다.
+- 앱은 HTTP 403이나 4401을 받으면 토큰을 갱신하고 다시 연결한 뒤, 놓친 것을 REST로 복구한다.
 """
 
 from __future__ import annotations

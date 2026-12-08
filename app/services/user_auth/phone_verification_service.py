@@ -72,7 +72,7 @@ class PhoneVerificationService:
         db.commit()
         db.refresh(verification)
 
-        # Demo login never reaches the SMS provider, including in staging.
+        # Demo login and staging dummy logins never reach the SMS provider.
         if fixed_demo_code is None:
             background_tasks.add_task(self._send_sms_safely, phone, build_verification_message(code))
         return AuthVerificationSendResponse(phone=phone, expires_at=verification.expires_at)
