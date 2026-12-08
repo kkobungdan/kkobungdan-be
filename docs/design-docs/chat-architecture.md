@@ -43,7 +43,7 @@
 
 | 항목 | 결정 | 이유 |
 |------|------|------|
-| 실시간 수신 | WebSocket. 사용자당 연결 1개(채팅방 단위 아님) | 서버 → 앱 푸시가 필요하고 iOS(`URLSessionWebSocketTask`)가 기본 지원한다 |
+| 실시간 수신 | WebSocket. 기기(앱)마다 연결 1개(채팅방 단위 아님). 같은 계정의 여러 기기 연결을 모두 유지한다 | 서버 → 앱 푸시가 필요하고 iOS(`URLSessionWebSocketTask`)가 기본 지원한다 |
 | 채팅 전송 | REST `POST`. WebSocket은 받기 전용 | 전송 ID 중복 방지(CHAT-REQ-019), 에러 코드, 테스트가 기존 API와 같아진다 |
 | 연결 인증 | `Authorization: Bearer <access token>` 헤더 | 기존 API와 같다. 토큰이 URL과 nginx 접근 로그에 남지 않는다 |
 | 프로세스 간 전달 | 프로세스 메모리(`realtime/hub`) | 지금은 환경당 프로세스 1개다. 프로세스를 늘리거나 Kafka를 도입하면 인스턴스마다 이벤트를 받아 자기 연결에 보내는 방식으로 바꾼다 ([`TD-026`](../exec-plans/tech-debt-tracker.md)) |
@@ -182,7 +182,10 @@
 ### 실시간 (CHAT-REQ-015~017·028)
 
 - 엔드포인트: `GET /v1/chat/ws` (WebSocket). `Authorization` 헤더의 access token을 검증하고 연결을 받는다. 토큰이 없거나 만료·잘못되면 연결을 받기 전에 거부하며, 이때 앱에는 close code가 아니라 핸드셰이크 실패(HTTP 403)로 보인다(받기 전에 닫으면 서버가 HTTP 403으로 응답한다). 연결 중 만료 시각이 되면 서버가 close code `4401`로 닫는다. 앱은 두 경우 모두 토큰을 갱신해 다시 연결한다.
+- 기기(앱)마다 연결 1개를 연다. 같은 계정이 여러 기기에서 연결하면 서버는 어느 연결도 끊지 않고 모든 연결에 같은 이벤트를 보낸다(hub는 사용자별로 연결 여러 개를 둔다).
+- 서버가 보내는 close code는 `4401`(연결 중 토큰 만료)과 `1012`(서버 재시작·배포 때 uvicorn이 보낸다)뿐이다. 다시 연결하면 안 되는 코드는 없다. 탈퇴한 사용자는 핸드셰이크에서 거부되고 토큰 갱신도 실패하므로 앱의 로그아웃으로 끝난다.
 - 서버는 30초마다 ping을 보낸다. 앱은 받기만 한다.
+- 이벤트 형식의 정본은 `app/schemas/chat_realtime.py` 모델이다. 서버는 이 모델로 이벤트를 만들고, 같은 모델을 OpenAPI `components/schemas`(`ChatMessageCreatedEvent`, `ChatRoomUpdatedEvent`, `ChatReadUpdatedEvent`, `ChatUnreadUpdatedEvent`, `ChatPingEvent`, 묶음 `ChatRealtimeEvent`)와 `GET /v1/chat/ws` 경로 설명에 싣는다(`app/core/openapi.py` `add_chat_websocket_contract`). `chat.room.updated`의 `statusReason`은 키가 항상 있고 값은 null일 수 있다.
 - 이벤트 (JSON, `type`으로 구분):
 
 | type | 받는 사람 | 내용 |
