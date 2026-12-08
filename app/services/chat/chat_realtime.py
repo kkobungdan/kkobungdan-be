@@ -15,9 +15,17 @@ from __future__ import annotations
 
 from typing import Any, Callable, Protocol
 
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.models.chat import ChatMessage, ChatMessageType, ChatRole, ChatRoom
+from app.schemas.chat_realtime import (
+    ChatMessageCreatedEvent,
+    ChatReadUpdatedEvent,
+    ChatRoomUpdatedEvent,
+    ChatUnreadUpdatedEvent,
+    UNREAD_UPDATED,
+)
 from app.services.chat.chat_events import MESSAGE_CREATED, READ_UPDATED, ROOM_UPDATED
 from app.services.chat.chat_message_service import to_message_response
 from app.services.chat.chat_read_service import ChatReadService
@@ -79,7 +87,7 @@ class ChatRealtimeConsumer:
         payload = envelope.payload
         room_id = payload["roomId"]
         if envelope.event_type == ROOM_UPDATED:
-            event = {"type": ROOM_UPDATED, **_room_state(payload)}
+            event = _room_updated_event(payload)
             return [(user_id, event) for user_id in connected.values()]
 
         with self._session_factory() as db:
@@ -97,8 +105,8 @@ class ChatRealtimeConsumer:
             raise SkipDelivery("message_not_found")
         events = []
         for role, user_id in connected.items():
-            body = to_message_response(message, role).model_dump(by_alias=True, mode="json")
-            events.append((user_id, {"type": MESSAGE_CREATED, "roomId": room.id, "message": body}))
+            event = ChatMessageCreatedEvent(type=MESSAGE_CREATED, room_id=room.id, message=to_message_response(message, role))
+            events.append((user_id, _dump(event)))
         for role, user_id in connected.items():
             if message.type == ChatMessageType.USER and message.sender_id == user_id:
                 continue  # 내가 보낸 채팅은 내 안읽음 수를 바꾸지 않는다
@@ -111,10 +119,10 @@ class ChatRealtimeConsumer:
         partner = ChatRole.RUNNER if reader == ChatRole.ORDERER else ChatRole.ORDERER
         events = []
         if partner in connected:
-            events.append((
-                connected[partner],
-                {"type": READ_UPDATED, "roomId": room.id, "lastReadSeq": payload["lastReadSeq"], "version": payload["version"]},
-            ))
+            event = ChatReadUpdatedEvent(
+                type=READ_UPDATED, room_id=room.id, last_read_seq=payload["lastReadSeq"], version=payload["version"]
+            )
+            events.append((connected[partner], _dump(event)))
         if reader in connected:
             events.append((connected[reader], _unread_event(db, room, connected[reader], reader)))
         return events
@@ -126,15 +134,28 @@ def _participants(payload: dict) -> dict[ChatRole, str] | None:
     return {ChatRole.ORDERER: payload["ordererId"], ChatRole.RUNNER: payload["runnerId"]}
 
 
-def _room_state(payload: dict) -> dict[str, Any]:
-    keys = ("roomId", "status", "statusReason", "proposalStatus", "offerStatus", "version")
-    return {key: payload.get(key) for key in keys}
+def _dump(event: BaseModel) -> dict[str, Any]:
+    return event.model_dump(by_alias=True, mode="json")
+
+
+def _room_updated_event(payload: dict) -> dict[str, Any]:
+    event = ChatRoomUpdatedEvent(
+        type=ROOM_UPDATED,
+        room_id=payload["roomId"],
+        status=payload["status"],
+        status_reason=payload.get("statusReason"),
+        proposal_status=payload["proposalStatus"],
+        offer_status=payload["offerStatus"],
+        version=payload["version"],
+    )
+    return _dump(event)
 
 
 def _unread_event(db: Session, room: ChatRoom, user_id: str, role: ChatRole) -> dict[str, Any]:
-    return {
-        "type": "chat.unread.updated",
-        "roomId": room.id,
-        "unreadCount": unread_count(db, room, user_id, role),
-        "totalUnreadCount": ChatReadService.unread_summary(db, user_id).total_unread_count,
-    }
+    event = ChatUnreadUpdatedEvent(
+        type=UNREAD_UPDATED,
+        room_id=room.id,
+        unread_count=unread_count(db, room, user_id, role),
+        total_unread_count=ChatReadService.unread_summary(db, user_id).total_unread_count,
+    )
+    return _dump(event)

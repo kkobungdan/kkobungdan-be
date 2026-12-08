@@ -30,6 +30,7 @@ from app.tasks.payment_checker import (
 from app.core.openapi import (
     HEALTH_EXAMPLE,
     ROOT_EXAMPLE,
+    add_chat_websocket_contract,
     apply_global_error_responses,
     restore_example_nulls,
     success_response,
@@ -228,6 +229,7 @@ def custom_openapi():
     )
     restore_example_nulls(openapi_schema, app.routes)
     apply_global_error_responses(openapi_schema)
+    add_chat_websocket_contract(openapi_schema)
 
     for path_item in openapi_schema.get("paths", {}).values():
         for operation in path_item.values():
