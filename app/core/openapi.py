@@ -1323,3 +1323,82 @@ CHAT_MESSAGE_SEND_EXAMPLE = {
     },
     "message": "Success",
 }
+
+
+CHAT_WEBSOCKET_PATH = "/v1/chat/ws"
+CHAT_REALTIME_EVENT_SCHEMA = "ChatRealtimeEvent"
+CHAT_WEBSOCKET_DESCRIPTION = """채팅 실시간 연결(WebSocket, 받기 전용). REST와 같은 `Authorization: Bearer <access token>` 헤더로 연결합니다.
+
+**연결**
+- 기기(앱)마다 연결 1개를 엽니다. 채팅방마다 열지 않습니다. 같은 계정이 여러 기기에서 연결해도 서버는 어느 연결도 끊지 않고 모든 연결에 같은 이벤트를 보냅니다.
+- 앱은 아무것도 보내지 않습니다. 서버가 받은 프레임은 무시합니다.
+- 토큰이 없거나 만료·잘못되었거나 탈퇴한 사용자면 연결을 받지 않습니다. 이때는 close code가 아니라 핸드셰이크 실패(HTTP `403`)로 보입니다. 응답 본문은 표준 에러 봉투가 아닙니다.
+
+**이벤트** — 서버가 보내는 텍스트 프레임은 모두 JSON이고 `type`으로 구분합니다. 스키마: `ChatRealtimeEvent`(oneOf: `ChatMessageCreatedEvent`, `ChatRoomUpdatedEvent`, `ChatReadUpdatedEvent`, `ChatUnreadUpdatedEvent`, `ChatPingEvent`).
+- 알 수 없는 `type`은 무시합니다(나중에 이벤트가 늘 수 있습니다).
+
+**close code**
+| code | 뜻 | 앱 동작 |
+|------|----|---------|
+| `4401` | 연결 중 access token 만료 시각이 됨 | 토큰을 갱신하고 다시 연결. 갱신 실패면 로그아웃 |
+| `1012` | 서버 재시작·배포 | 간격을 두고 다시 연결 |
+| 그 밖(`1006` 등) | 네트워크 끊김 등 서버가 보낸 코드가 아님 | 간격을 두고 다시 연결 |
+
+다시 연결하면 안 되는 close code는 없습니다.
+
+**ping**
+- 서버는 30초마다 `{"type": "ping"}`(`ChatPingEvent`)을 보냅니다. 앱은 답하지 않습니다.
+
+**순서·복구**
+- `chat.room.updated`·`chat.read.updated`의 `version`은 채팅방마다 하나의 순서 값입니다. 같은 채팅방에서 이미 받은 `version`보다 작은 이벤트는 버립니다.
+- 채팅은 `message.id`·`message.seq`로 중복을 거릅니다. FCM 푸시와 같은 채팅이 둘 다 올 수 있습니다.
+- 끊긴 동안의 이벤트는 다시 보내지 않습니다. 다시 연결한 뒤 REST로 복구합니다: 채팅방 목록, 보고 있는 채팅방 상세, `afterSeq` 채팅 조회.
+"""
+
+
+def add_chat_websocket_contract(schema: dict[str, Any]) -> None:
+    """채팅 WebSocket 경로와 이벤트 스키마를 OpenAPI에 싣는다.
+
+    FastAPI는 WebSocket 라우트를 OpenAPI에 넣지 않는다. 앱이 REST처럼 계약 테스트를 돌릴 수 있게
+    이벤트 모델을 `components/schemas`에 더하고, 연결 규칙을 담은 경로를 추가한다.
+    전역 에러 응답(500 봉투)은 붙이지 않는다. 핸드셰이크 실패는 응답 봉투가 아니라 서버의 HTTP 403이다.
+    """
+    from pydantic.json_schema import models_json_schema
+
+    from app.schemas.chat_realtime import CHAT_REALTIME_EVENTS
+
+    _, generated = models_json_schema(
+        [(model, "serialization") for model in CHAT_REALTIME_EVENTS.values()],
+        ref_template="#/components/schemas/{model}",
+    )
+    components = schema.setdefault("components", {}).setdefault("schemas", {})
+    for name, definition in generated.get("$defs", {}).items():
+        # REST가 이미 실은 스키마(ChatMessageResponse, enum 등)는 그대로 둔다.
+        components.setdefault(name, definition)
+
+    refs = {event_type: f"#/components/schemas/{model.__name__}" for event_type, model in CHAT_REALTIME_EVENTS.items()}
+    components[CHAT_REALTIME_EVENT_SCHEMA] = {
+        "title": CHAT_REALTIME_EVENT_SCHEMA,
+        "description": f"`{CHAT_WEBSOCKET_PATH}`에서 서버가 보내는 이벤트. `type`으로 구분한다.",
+        "oneOf": [{"$ref": ref} for ref in refs.values()],
+        "discriminator": {"propertyName": "type", "mapping": refs},
+    }
+
+    security_schemes = schema["components"].setdefault("securitySchemes", {})
+    security_schemes.setdefault("HTTPBearer", {"type": "http", "scheme": "bearer"})
+
+    schema.setdefault("paths", {})[CHAT_WEBSOCKET_PATH] = {
+        "get": {
+            "tags": ["채팅"],
+            "summary": "채팅 실시간 연결 (WebSocket)",
+            "description": CHAT_WEBSOCKET_DESCRIPTION,
+            "operationId": "chat_websocket_v1_chat_ws_get",
+            "security": [{"HTTPBearer": []}],
+            "x-websocket": True,
+            "x-websocket-message": {"$ref": f"#/components/schemas/{CHAT_REALTIME_EVENT_SCHEMA}"},
+            "responses": {
+                "101": {"description": "연결 성공 (Switching Protocols). 이후 서버가 `ChatRealtimeEvent`를 보낸다"},
+                "403": {"description": "토큰 없음·만료·잘못됨, 또는 탈퇴한 사용자. 핸드셰이크 실패로 보이며 본문은 표준 에러 봉투가 아니다"},
+            },
+        }
+    }

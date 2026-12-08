@@ -56,3 +56,6 @@
 | API-TS-035 | 대체 에러도 `ErrorCode` 안의 값을 쓴다 | `test_errors.py::test_fallback_error_stays_inside_error_code_enum` |
 | API-TS-036 | 앱 코드는 raw `HTTPException`을 던지지 않는다 | `test_errors.py::test_no_raw_http_exception_is_raised_in_app_code` |
 | API-TS-037 | 대체 에러는 원래 예외 문구를 노출하지 않는다 | `test_errors.py::test_fallback_error_does_not_leak_upstream_message` |
+| API-TS-038 | 채팅 WebSocket 경로가 Bearer 보안, 101·403 응답, 연결 규칙과 함께 문서화된다 | `test_openapi.py::test_chat_websocket_path_is_documented` |
+| API-TS-039 | 채팅 실시간 이벤트 5종의 필드·필수·null 허용·고정 `type`·REST enum 참조가 문서화된다 | `test_openapi.py::test_chat_realtime_event_schemas_are_documented` |
+| API-TS-040 | 채팅 실시간 이벤트는 `type`으로 구분되는 oneOf로 문서화된다 | `test_openapi.py::test_chat_realtime_event_union_is_discriminated_by_type` |

@@ -20,12 +20,14 @@ from app.core.database import get_db
 from app.core.security import verify_token
 from app.models.user import User
 from app.realtime.hub import chat_hub
+from app.schemas.chat_realtime import PING, ChatPingEvent
 
 router = APIRouter(tags=["채팅"])
 
 #: 토큰이 없거나 만료·잘못됨 (HTTP 401에 대응)
 CLOSE_UNAUTHORIZED = 4401
 PING_INTERVAL_SECONDS = 30.0
+PING_EVENT = ChatPingEvent(type=PING).model_dump(mode="json")
 
 
 def _authenticate(websocket: WebSocket, db: Session) -> tuple[str, datetime] | None:
@@ -69,7 +71,7 @@ async def chat_websocket(websocket: WebSocket, db: Session = Depends(get_db)) ->
                 message = await asyncio.wait_for(websocket.receive(), timeout=min(PING_INTERVAL_SECONDS, remaining))
             except asyncio.TimeoutError:
                 if (expires_at - datetime.now(timezone.utc)).total_seconds() > 0:
-                    await connection.send_json({"type": "ping"})
+                    await connection.send_json(PING_EVENT)
                 continue
             if message["type"] == "websocket.disconnect":
                 return
