@@ -83,9 +83,9 @@ class ChatLifecycle:
 
     @staticmethod
     def on_report_accepted(db: Session, proposal_id: int) -> None:
-        """게시글 신고 승인: 대기 지원의 채팅방을 닫는다. 시스템 채팅은 남기지 않는다."""
+        """게시글 신고 승인: 대기 지원의 채팅방을 닫고 이유를 안내한다. 이미 닫힌 채팅방에는 남기지 않는다."""
         for room in ChatLifecycle._lock_rooms_of_proposal(db, proposal_id):
-            ChatLifecycle._change(db, room, RoomChange.ADMIN_CANCELLED, None)
+            ChatLifecycle._change(db, room, RoomChange.ADMIN_CANCELLED, SystemChatEvent.PROPOSAL_REPORTED)
 
     # ------------------------------------------------------------------ 임무 완료
 

@@ -66,6 +66,10 @@ _TEXTS: dict[SystemChatEvent, tuple[str, str]] = {
         "행님에게 환불이 완료됐어요.",
         "행님에게 환불이 완료됐어요.",
     ),
+    SystemChatEvent.PROPOSAL_REPORTED: (
+        "운영 정책에 따라 요청이 내려가 채팅이 종료됐어요.",
+        "운영 정책에 따라 요청이 내려가 채팅이 종료됐어요.",
+    ),
 }
 
 _TITLES: dict[tuple[SystemChatEvent, ChatRole], str] = {

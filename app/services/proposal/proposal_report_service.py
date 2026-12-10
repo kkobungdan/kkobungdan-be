@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, api_error
 from app.core.time import utcnow_naive
+from app.models.notification import NotificationType
 from app.models.offer import Offer, OfferStatus
 from app.models.proposal import Proposal, ProposalStatus
 from app.models.proposal_report import ProposalReport, ProposalReportReasonQuestion, ProposalReportStatus
@@ -17,6 +18,7 @@ from app.schemas.proposal_report import ProposalReportCreateRequest, ProposalRep
 from app.services.admin.admin_user_display import WITHDRAWN_USER_NAME, admin_user_names
 from app.services.chat.chat_lifecycle import ChatLifecycle
 from app.services.locking import lock_proposal
+from app.services.notification.proposal_notice import create_before_offer_notice
 
 
 REPORTABLE_PROPOSAL_STATUSES = (ProposalStatus.POSTED, ProposalStatus.OFFERED)
@@ -230,6 +232,8 @@ class ProposalReportService:
                 .update({Offer.status: OfferStatus.REJECTED}, synchronize_session=False)
             )
             ChatLifecycle.on_report_accepted(db, proposal.id)
+            # 지원 이력이 없어 채팅방이 없으면 행님에게 기존 알림으로 알린다(NOTI-REQ-001).
+            create_before_offer_notice(db, proposal, NotificationType.PROPOSAL_REPORTED)
         report.status = ProposalReportStatus.ACCEPTED
         report.reviewed_at = utcnow_naive()
         db.commit()

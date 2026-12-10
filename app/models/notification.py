@@ -29,6 +29,7 @@ class NotificationType(str, enum.Enum):
     OFFER_SUBMITTED = "offer_submitted"
     MEETING_CONFIRMED = "meeting_confirmed"
     DISPUTE_RAISED = "dispute_raised"
+    PROPOSAL_REPORTED = "proposal_reported"
     # 채팅 신고 (NOTI-REQ-002)
     CHAT_REPORT_RECEIVED = "chat_report_received"
     CHAT_REPORT_ACCEPTED = "chat_report_accepted"

@@ -1,4 +1,4 @@
-"""지원 전 취소·환불 알림. 업무 트랜잭션에 저장하고 라우터가 커밋 후 발송한다."""
+"""지원 전 취소·환불·게시글 신고 승인 알림. 업무 트랜잭션에 저장하고 라우터가 커밋 후 발송한다."""
 import json
 
 from sqlalchemy.orm import Session
@@ -14,6 +14,7 @@ _COPY = {
     NotificationType.PROPOSAL_CANCELLED_BY_USER: ("요청이 취소됐어요.", "요청이 취소됐어요."),
     NotificationType.PROPOSAL_CANCELLED_BY_ADMIN: ("요청이 취소됐어요.", "관리자에 의해 요청이 취소됐어요."),
     NotificationType.REFUND_COMPLETED: ("환불이 완료됐어요.", "행님에게 환불이 완료됐어요."),
+    NotificationType.PROPOSAL_REPORTED: ("요청이 내려갔어요.", "운영 정책에 따라 요청이 내려갔어요."),
 }
 
 
