@@ -41,6 +41,7 @@ iOS 채팅방 메뉴에 상단 고정, 알림 끄기, 대화 신고, 차단을 �
 - Green: `scripts/verify.sh all` 580 passed. 시나리오 문서와 테스트 1:1 검사 통과.
 - `scripts/verify.sh migration`: 빈 DB에서 `0037 → 0038_chat_room_menu` 적용 확인.
 - 신고 알림 Red: NOTI-TS-033·034 3개 실패 확인. Green: `scripts/verify.sh all` 583 passed.
+- 게시글 신고 승인 안내 Red: CHAT-TS-022·NOTI-TS-035 3개 실패 확인. Green: `scripts/verify.sh all` 585 passed, `scripts/verify.sh migration`에서 `0038 → 0039_proposal_reported_event` 적용 확인.
 - 남은 일: iOS 연동 확인 뒤 `completed/`로 옮긴다.
 
 ## 추가: 채팅 신고 알림 (2026-12-10)
@@ -56,6 +57,19 @@ PR #17 리뷰 중 사용자 결정. 신고 승인 뒤 조치는 알림만 먼저
 - [x] Red: NOTI-TS-033·034 실패 확인
 - [x] Green: 알림 타입 4종, 신고·처리 시 알림 저장, 라우터 커밋 후 발송
 - [x] 검증: `scripts/verify.sh all`
+
+## 추가: 게시글 신고 승인 안내 (2026-12-10, TD-027 해결)
+
+게시글 신고가 승인돼 요청이 내려가면 채팅방이 닫히는데 이유 안내가 없었다(TD-027). 사용자 결정:
+
+- 열린 채팅방(대기 지원)마다 행님·꼬붕에게 시스템 채팅 `운영 정책에 따라 요청이 내려가 채팅이 종료됐어요.` (새 사건 `PROPOSAL_REPORTED`, 안읽음·푸시 포함, 푸시 제목은 상대 이름)
+- 지원 이력이 없으면 행님에게 기존 알림 `proposal_reported`(제목 `요청이 내려갔어요.`, 본문 `운영 정책에 따라 요청이 내려갔어요.`, 요청 상세로 이동)
+- `chat_messages.system_event`는 CHECK 제약이 있어 마이그레이션 `0039_proposal_reported_event`로 허용값을 넓힌다.
+
+- [x] 문서: CHAT-REQ-021 표, NOTI-REQ-001, CHAT-TS-022 변경, NOTI-TS-035, FCM payload, TD-027 삭제
+- [x] Red: CHAT-TS-022·NOTI-TS-035 실패 확인
+- [x] Green: 사건·문구, 알림 타입, 신고 승인 시 저장, 라우터 커밋 후 발송, 마이그레이션 0039
+- [x] 검증: `scripts/verify.sh all`, `scripts/verify.sh migration`
 
 ## 범위 밖
 

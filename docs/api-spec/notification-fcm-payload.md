@@ -29,6 +29,7 @@
 | 지원 전 행님 요청 취소 | 행님 | `proposal_cancelled_by_user` | `proposal_id` | 해당 요청 상세 |
 | 지원 전 관리자 요청 취소 | 행님 | `proposal_cancelled_by_admin` | `proposal_id` | 해당 요청 상세 |
 | 지원 전 환불 완료 | 행님 | `refund_completed` | `proposal_id` | 해당 요청 상세 |
+| 지원 전 게시글 신고 승인(요청이 내려감) | 행님 | `proposal_reported` | `proposal_id` | 해당 요청 상세 |
 | 채팅 신고 접수 | 신고한 사람 | `chat_report_received` | — | 이동 없음 |
 | 채팅 신고 승인 | 신고한 사람 | `chat_report_accepted` | — | 이동 없음 |
 | 채팅 신고 반려 | 신고한 사람 | `chat_report_rejected` | — | 이동 없음 |

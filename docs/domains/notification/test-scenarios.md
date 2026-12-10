@@ -65,3 +65,4 @@
 | NOTI-TS-032 | NOTI-REQ-001: 취소 요청의 이전 조회 snapshot 이후 지원이 커밋되어도, 요청 잠금 뒤 최신 지원 이력으로 분류하여 시스템 채팅만 남긴다 | `test_chat_notification_integration.py::test_cancel_after_concurrent_application_uses_current_offer_history` |
 | NOTI-TS-033 | NOTI-REQ-002: 채팅 신고 접수는 신고한 사람에게만 접수 알림을 저장하고 커밋 후 발송 대상으로 전달한다. 알림 꺼짐은 SKIPPED, 거부된 신고는 알림이 없다 | `test_chat_notification_integration.py::test_chat_report_received_notification` |
 | NOTI-TS-034 | NOTI-REQ-002: 신고 승인은 신고한 사람에게 처리 완료, 신고당한 사람에게 경고 알림을, 반려는 신고한 사람에게만 검토 완료 알림을 저장한다. 채팅방·요청 ID는 담지 않고, 이미 처리된 신고는 알림이 없다 | `test_chat_notification_integration.py::test_chat_report_review_notifications` |
+| NOTI-TS-035 | NOTI-REQ-001: 지원 이력이 없는 요청의 신고를 승인하면 행님에게 `proposal_reported` 알림을 요청 ID와 함께 저장하고 커밋 후 발송 대상으로 전달한다. 알림 꺼짐은 SKIPPED, 이미 내려간 요청의 추가 승인은 알림이 없다 | `test_chat_notification_integration.py::test_before_offer_report_accepted_notification` |

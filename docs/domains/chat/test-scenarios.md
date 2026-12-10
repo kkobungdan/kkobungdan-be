@@ -39,7 +39,7 @@
 | CHAT-TS-019 | CHAT-REQ-007 | Given 대기 중인 지원 / When 꼬붕이 지원을 취소하거나 회원 탈퇴 / Then 채팅방이 `CLOSED`·`OFFER_CANCELLED` | integration | `api` |
 | CHAT-TS-020 | CHAT-REQ-007 | Given 지원이 2건 있는 요청 / When 행님이 매칭 전에 요청을 취소 / Then 두 채팅방 모두 `CLOSED`·`PROPOSAL_CANCELLED` | integration | `api` |
 | CHAT-TS-021 | CHAT-REQ-007 | Given 매칭 전 요청과 매칭 후 요청 / When 관리자가 각각 취소 / Then `CLOSED`가 아니던 채팅방이 `CLOSED`·`ADMIN_CANCELLED` | integration | `api` |
-| CHAT-TS-022 | CHAT-REQ-007, CHAT-REQ-021 | Given 대기 지원이 있는 신고된 요청 / When 관리자가 신고를 승인 / Then 대기 지원 채팅방이 `CLOSED`·`ADMIN_CANCELLED`이고 시스템 채팅은 생기지 않는다 | integration | `api` |
+| CHAT-TS-022 | CHAT-REQ-007, CHAT-REQ-021 | Given 대기 지원과 취소된 지원이 있는 신고된 요청 / When 관리자가 신고를 승인 / Then 대기 지원 채팅방이 `CLOSED`·`ADMIN_CANCELLED`이고 행님·꼬붕에게 게시글 신고 승인 안내가 한 번 남는다. 이미 닫힌 채팅방에는 남지 않고 행님 알림도 만들지 않는다 | integration | `api` |
 | CHAT-TS-023 | CHAT-REQ-007 | Given 진행 중인 임무 / When 행님 또는 꼬붕이 분쟁 접수 후 관리자가 판정 / Then 접수 시 `INACTIVE`·`ORDERER_DISPUTED` 또는 `RUNNER_DISPUTED`, 판정 시 `CLOSED`·`DISPUTE_COMPLETED` 또는 `DISPUTE_FAILED` | integration | `api` |
 | CHAT-TS-024 | CHAT-REQ-007 | Given 이벤트(매칭, 미선정, 취소, 분쟁, 판정, 양측 확인) / When 채팅방 상태 변경 규칙에 넣음 / Then [상태 이유](../../product-specs/chat-requirements.md#상태-이유-statusreason) 표와 같은 상태와 `statusReason`이 나온다 | unit | `service` |
 | CHAT-TS-025 | CHAT-REQ-008 | Given 진행 중인 임무 / When 한쪽만 임무 완료(확인), 이어서 다른 쪽도 /  Then 첫 확인 뒤에는 `ACTIVE`, 두 번째 확인 뒤에는 `CLOSED`·`ALL_CONFIRMED` | integration | `api` |
