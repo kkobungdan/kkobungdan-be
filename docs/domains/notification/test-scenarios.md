@@ -7,6 +7,7 @@
 - root 응답의 OpenAPI 예시 shape를 확인한다.
 - 알림 목록, 통계, 상세 조회, 읽음 처리를 검증한다.
 - 알림 발송 성공과 실패 응답을 검증한다.
+- 채팅 신고 접수·승인·반려 알림의 수신자, 문구, 타입, 발송 대상을 검증한다(NOTI-REQ-002).
 - 지원 전 취소·환불 이벤트가 수신자의 `alarm_enabled` 조건에 따라 `PENDING` 또는 `SKIPPED` 알림 레코드를 생성하는지 검증한다. 지원 이후 안내는 채팅 시나리오에서 검증한다.
 - 알림 발송 worker는 실제 FCM을 호출하지 않고 fake FCM service의 `send_notification()` 호출 여부, 전달 data, `SENT`/`FAILED` 상태 전이를 검증한다.
 - 알림 발송 worker가 `SKIPPED` 알림을 FCM으로 보내거나 상태 변경하지 않는지 검증한다.
@@ -62,3 +63,5 @@
 | NOTI-TS-030 | NOTI-REQ-001: 지원 전 행님/관리자 취소는 정확한 신규 문구·타입·요청 ID로 알림을 저장하고 커밋 후 발송 대상으로 전달한다. 알림 꺼짐은 SKIPPED다 | `test_chat_notification_integration.py::test_before_offer_cancellation_notification` |
 | NOTI-TS-031 | NOTI-REQ-001: 지원 전 환불 완료는 행님 알림만 만들고 반복 완료는 거부한다 | `test_chat_notification_integration.py::test_before_offer_refund_notification` |
 | NOTI-TS-032 | NOTI-REQ-001: 취소 요청의 이전 조회 snapshot 이후 지원이 커밋되어도, 요청 잠금 뒤 최신 지원 이력으로 분류하여 시스템 채팅만 남긴다 | `test_chat_notification_integration.py::test_cancel_after_concurrent_application_uses_current_offer_history` |
+| NOTI-TS-033 | NOTI-REQ-002: 채팅 신고 접수는 신고한 사람에게만 접수 알림을 저장하고 커밋 후 발송 대상으로 전달한다. 알림 꺼짐은 SKIPPED, 거부된 신고는 알림이 없다 | `test_chat_notification_integration.py::test_chat_report_received_notification` |
+| NOTI-TS-034 | NOTI-REQ-002: 신고 승인은 신고한 사람에게 처리 완료, 신고당한 사람에게 경고 알림을, 반려는 신고한 사람에게만 검토 완료 알림을 저장한다. 채팅방·요청 ID는 담지 않고, 이미 처리된 신고는 알림이 없다 | `test_chat_notification_integration.py::test_chat_report_review_notifications` |

@@ -40,10 +40,25 @@ iOS 채팅방 메뉴에 상단 고정, 알림 끄기, 대화 신고, 차단을 �
 - Red: 새 시나리오와 차단 skip 해제 테스트 29개 실패 확인 (구현 전).
 - Green: `scripts/verify.sh all` 580 passed. 시나리오 문서와 테스트 1:1 검사 통과.
 - `scripts/verify.sh migration`: 빈 DB에서 `0037 → 0038_chat_room_menu` 적용 확인.
+- 신고 알림 Red: NOTI-TS-033·034 3개 실패 확인. Green: `scripts/verify.sh all` 583 passed.
 - 남은 일: iOS 연동 확인 뒤 `completed/`로 옮긴다.
+
+## 추가: 채팅 신고 알림 (2026-12-10)
+
+PR #17 리뷰 중 사용자 결정. 신고 승인 뒤 조치는 알림만 먼저 넣고, 채팅방 닫기·이용 정지는 정책을 세운 뒤 정한다.
+
+- 신고한 사람: 접수·승인·반려 알림. 신고당한 사람: 승인 때만 경고 알림 ([NOTI-REQ-002](../../product-specs/notification-policy.md#noti-req-002--채팅-신고-알림))
+- 기존 알림(`notifications`)으로 저장한다. 신고자와 채팅방이 드러나지 않게 채팅방·요청 ID를 담지 않는다.
+- `notification_type`은 `VARCHAR(50)`이고 CHECK 제약이 없어 마이그레이션이 필요 없다.
+- 알림을 눌러도 이동하지 않는다. 신고·차단당한 사용자 제재와 신고한 사람의 이동은 TD-028로 미룬다.
+
+- [x] 문서: NOTI-REQ-002, NOTI-TS-033·034, `chat-reporting.md`, FCM payload
+- [x] Red: NOTI-TS-033·034 실패 확인
+- [x] Green: 알림 타입 4종, 신고·처리 시 알림 저장, 라우터 커밋 후 발송
+- [x] 검증: `scripts/verify.sh all`
 
 ## 범위 밖
 
 - 대화 보관하기
-- 승인된 채팅 신고에 따른 제재 ([`chat-reporting.md` 미결정 사항](../../product-specs/chat-reporting.md#미결정-사항))
+- 승인된 채팅 신고에 따른 제재(채팅방 닫기·이용 정지). 경고 알림만 넣었다 ([`chat-reporting.md` 미결정 사항](../../product-specs/chat-reporting.md#미결정-사항))
 - 고정·알림 상태의 다른 기기 실시간 반영

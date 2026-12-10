@@ -20,8 +20,18 @@
 | **추가: 지원 전 행님 취소** | **proposal_cancelled_by_user** | **해당 요청 상세** |
 | **추가: 지원 전 관리자 취소** | **proposal_cancelled_by_admin** | **해당 요청 상세** |
 | **추가: 지원 전 환불 완료** | **refund_completed** | **해당 요청 상세** |
+| 채팅 신고 접수 (신고한 사람) | chat_report_received | 이동 없음 (알림 목록) |
+| 채팅 신고 승인 (신고한 사람) | chat_report_accepted | 이동 없음 (알림 목록) |
+| 채팅 신고 반려 (신고한 사람) | chat_report_rejected | 이동 없음 (알림 목록) |
+| 채팅 신고 승인 (신고당한 사람) | chat_report_warning | 이동 없음 (알림 목록) |
 
-신규 3종을 기존 미입금 취소 타입과 구분하므로 홈과 상세 이동이 섞이지 않는다. API 처리 트랜잭션에 저장하고 커밋 후 이번에 생성한 PENDING ID만 발송한다. 커스텀 알림 직접 발송 경로의 `notification_id`, `related_entity_type`, `related_entity_id`, `data_*` 계약은 변경하지 않는다.
+채팅 신고 알림 4종은 지원 전후와 관계없이 기존 알림으로 보낸다([NOTI-REQ-002](../product-specs/notification-policy.md#noti-req-002--채팅-신고-알림)). 신고당한 사람이 신고자나 채팅방을 알 수 없게 data는 `notification_type`만 담는다.
+
+```json
+{"notification_type": "chat_report_warning"}
+```
+
+지원 전 신규 3종을 기존 미입금 취소 타입과 구분하므로 홈과 상세 이동이 섞이지 않는다. API 처리 트랜잭션에 저장하고 커밋 후 이번에 생성한 PENDING ID만 발송한다. 커스텀 알림 직접 발송 경로의 `notification_id`, `related_entity_type`, `related_entity_id`, `data_*` 계약은 변경하지 않는다.
 
 ## 2. 시스템 채팅 — 지원 등록 이후
 
