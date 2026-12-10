@@ -58,7 +58,8 @@ class ChatMessageService:
             db.query(ChatRoom).filter(ChatRoom.id == room.id).populate_existing().with_for_update().one()
         )
         partner_id = room.runner_id if role == ChatRole.ORDERER else room.orderer_id
-        if room.status != ChatRoomStatus.ACTIVE or block_status(db, user_id, partner_id) != BlockStatus.NONE:
+        # 차단·해제도 이 채팅방 행을 잠그므로, 잠금 뒤 공유 잠금 조회로 확정된 차단을 본다(CHAT-REQ-025).
+        if room.status != ChatRoomStatus.ACTIVE or block_status(db, user_id, partner_id, lock=True) != BlockStatus.NONE:
             db.rollback()
             raise api_error(AppError.CHAT_ROOM_NOT_SENDABLE)
 

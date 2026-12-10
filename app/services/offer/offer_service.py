@@ -19,6 +19,7 @@ from app.models.settlement import SettlementAccount
 from app.models.user import User
 from app.schemas.common import PageResponse
 from app.schemas.offer import OfferAcceptResponse, OfferCreate, OfferDetailResponse, OfferResponse, OfferSummaryResponse
+from app.services.chat.blocking import is_blocked_between
 from app.services.chat.chat_lifecycle import ChatLifecycle
 from app.services.dispute.dispute_survey_service import DisputeSurveyService
 from app.services.locking import lock_offer_with_proposal, lock_proposal
@@ -168,6 +169,10 @@ class OfferService:
         if proposal.status not in OPEN_PROPOSAL_STATUSES:
             raise api_error(AppError.PROPOSAL_NOT_OPEN)
 
+        # 한쪽이라도 차단했으면 지원할 수 없다. 누가 차단했는지는 드러내지 않는다 (CHAT-REQ-036).
+        if is_blocked_between(db, proposal.orderer_id, runner_id):
+            raise api_error(AppError.OFFER_BLOCKED)
+
         account_exists = (
             db.query(SettlementAccount.id)
             .filter(SettlementAccount.user_id == runner_id)
@@ -276,6 +281,10 @@ class OfferService:
 
         if offer.status != OfferStatus.WAITING:
             raise api_error(AppError.OFFER_NOT_ACCEPTABLE)
+
+        # 지원한 뒤 한쪽이 차단했으면 매칭할 수 없다. 지원은 그대로 대기로 남는다 (CHAT-REQ-036).
+        if is_blocked_between(db, orderer_id, offer.runner_id):
+            raise api_error(AppError.OFFER_MATCH_BLOCKED)
 
         existing_active_offer = (
             db.query(Offer)

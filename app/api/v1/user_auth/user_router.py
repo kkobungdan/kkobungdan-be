@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Path, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.errors import AppError
 from app.core.openapi import (
     USER_ALARM_EXAMPLE,
+    USER_BLOCK_EXAMPLE,
+    USER_BLOCK_LIST_EXAMPLE,
     USER_DETAIL_EXAMPLE,
     USER_FCM_TOKEN_EXAMPLE,
     USER_NAME_EXAMPLE,
     USER_WITHDRAWAL_REASONS_EXAMPLE,
     USER_WITHDRAWAL_EXAMPLE,
     error_responses,
+    no_content_response,
     success_response,
 )
 from app.core.security import get_current_user
@@ -29,6 +32,8 @@ from app.schemas.user import (
     UserWithdrawalRequest,
     UserWithdrawalResponse,
 )
+from app.schemas.user_block import BlockedUserResponse
+from app.services.user_auth.user_block_service import UserBlockService
 from app.services.user_auth.user_profile_service import UserProfileService
 from app.services.user_auth.user_withdrawal_service import UserWithdrawalService
 
@@ -148,3 +153,68 @@ def withdraw_user(
 ):
     withdrawal = UserWithdrawalService.withdraw_user(db, current_user, payload)
     return ApiResponse(success=True, data=withdrawal, message="회원 탈퇴가 완료되었습니다.")
+
+
+# ------------------------------------------------------------------ 차단 (CHAT-REQ-035, docs/product-specs/user-block.md)
+
+BLOCK_EFFECT = (
+    "한쪽이라도 차단하면 두 사람 사이의 모든 채팅방에서 양쪽 모두 채팅을 보낼 수 없고(409 CHAT_ROOM_NOT_SENDABLE), "
+    "새 지원(403 OFFER_BLOCKED)과 대기 지원 매칭(403 OFFER_MATCH_BLOCKED)이 거부됩니다. "
+    "채팅방·요청·지원은 목록에서 숨기지 않고, 진행 중인 임무의 완료·분쟁·정산은 그대로입니다. "
+    "차단·해제는 두 사람 사이의 채팅방마다 chat.room.updated(blockStatus)로 양쪽에 실시간 전달됩니다."
+)
+
+
+@router.get(
+    "/blocks",
+    response_model=ApiResponse[list[BlockedUserResponse]],
+    summary="차단 목록 조회",
+    description="내가 차단한 사용자를 최근에 차단한 순서로 조회합니다. 탈퇴한 사용자는 이름이 '탈퇴한 사용자'이고 해제할 수 있습니다. 나를 차단한 사람은 나오지 않습니다.",
+    responses={200: success_response(USER_BLOCK_LIST_EXAMPLE), **error_responses(AppError.INVALID_TOKEN)},
+)
+def list_blocked_users(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApiResponse[list[BlockedUserResponse]]:
+    return ApiResponse(success=True, data=UserBlockService.list_blocked(db, current_user.id), message="Success")
+
+
+@router.post(
+    "/{user_id}/block",
+    response_model=ApiResponse[BlockedUserResponse],
+    status_code=status.HTTP_200_OK,
+    summary="사용자 차단",
+    description=f"사용자를 차단합니다. 이미 차단했어도 성공하고 처음 차단한 시각을 유지합니다. 상대에게 알리지 않습니다. {BLOCK_EFFECT}",
+    responses={
+        200: success_response(USER_BLOCK_EXAMPLE),
+        **error_responses(
+            AppError.INVALID_TOKEN,
+            AppError.VALIDATION_ERROR,
+            AppError.SELF_BLOCK_NOT_ALLOWED,
+            AppError.BLOCK_TARGET_NOT_FOUND,
+        ),
+    },
+)
+def block_user(
+    user_id: str = Path(..., min_length=1, max_length=36, description="차단할 사용자 ID (채팅방 partnerId)"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApiResponse[BlockedUserResponse]:
+    return ApiResponse(success=True, data=UserBlockService.block(db, current_user.id, user_id), message="Success")
+
+
+@router.delete(
+    "/{user_id}/block",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="사용자 차단 해제",
+    description="내가 한 차단을 해제합니다. 차단하지 않았거나 없는(탈퇴한) 사용자여도 성공합니다. 상대도 나를 차단했다면 그 차단은 그대로입니다.",
+    responses={204: no_content_response(), **error_responses(AppError.INVALID_TOKEN, AppError.VALIDATION_ERROR)},
+)
+def unblock_user(
+    user_id: str = Path(..., min_length=1, max_length=36, description="차단을 해제할 사용자 ID"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    UserBlockService.unblock(db, current_user.id, user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

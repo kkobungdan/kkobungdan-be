@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.chat import ChatMessage, ChatRole, ChatRoom
 from app.models.offer import Offer
 from app.models.proposal import Proposal
+from app.services.chat.blocking import blockers_between
 from app.services.outbox.writer import record_event
 
 AGGREGATE_TYPE = "chat_room"
@@ -44,14 +45,16 @@ def record_message_created(db: Session, room: ChatRoom, message: ChatMessage) ->
 
 
 def record_room_updated(db: Session, room: ChatRoom) -> None:
-    """채팅방 상태·`statusReason`·요청·지원 상태가 바뀌었다. 순서 값(`version`)을 올리고 그때의 값을 담는다.
+    """채팅방 상태·`statusReason`·요청·지원 상태·차단이 바뀌었다. 순서 값(`version`)을 올리고 그때의 값을 담는다.
 
     요청·지원 상태는 일괄 UPDATE로 바뀐 경우가 있어(매칭 미선정 등) 세션 객체가 아니라 DB에서 읽는다.
+    차단은 방향별로 담고, 받는 사람 기준 `blockStatus`는 전달 대상(chat.realtime)이 만든다.
     """
     room.version += 1
     db.flush()
     proposal_status = db.query(Proposal.status).filter(Proposal.id == room.proposal_id).scalar()
     offer_status = db.query(Offer.status).filter(Offer.id == room.offer_id).scalar()
+    blockers = blockers_between(db, room.orderer_id, room.runner_id)
     record_event(
         db,
         event_type=ROOM_UPDATED,
@@ -63,6 +66,8 @@ def record_room_updated(db: Session, room: ChatRoom) -> None:
             "statusReason": room.status_reason.value if room.status_reason else None,
             "proposalStatus": proposal_status.value if proposal_status else None,
             "offerStatus": offer_status.value if offer_status else None,
+            "ordererBlockedRunner": room.orderer_id in blockers,
+            "runnerBlockedOrderer": room.runner_id in blockers,
             "version": room.version,
         },
     )

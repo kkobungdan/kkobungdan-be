@@ -609,6 +609,7 @@ def test_chat_realtime_event_schemas_are_documented():
                 "statusReason": _nullable_ref("ChatRoomStatusReason"),
                 "proposalStatus": _ref("ProposalStatus"),
                 "offerStatus": _ref("OfferStatus"),
+                "blockStatus": _ref("BlockStatus"),
                 "version": None,
             },
         ),
@@ -652,3 +653,69 @@ def test_chat_realtime_event_union_is_discriminated_by_type():
         "mapping": {event_type: _ref(name)["$ref"] for event_type, name in mapping.items()},
     }
     assert union["oneOf"] == [_ref(name) for name in mapping.values()]
+
+
+@pytest.mark.scenario("API-TS-041")
+def test_chat_room_menu_endpoints_are_documented():
+    schema = app.openapi()
+    paths = schema["paths"]
+    expected = {
+        ("/v1/chat-room/{room_id}/pin", "put"): ("채팅방 상단 고정", "200", {"FORBIDDEN", "CHAT_ROOM_NOT_FOUND"}),
+        ("/v1/chat-room/{room_id}/pin", "delete"): ("채팅방 고정 해제", "200", {"FORBIDDEN", "CHAT_ROOM_NOT_FOUND"}),
+        ("/v1/chat-room/{room_id}/mute", "put"): ("채팅방 알림 끄기", "200", {"FORBIDDEN", "CHAT_ROOM_NOT_FOUND"}),
+        ("/v1/chat-room/{room_id}/mute", "delete"): ("채팅방 알림 켜기", "200", {"FORBIDDEN", "CHAT_ROOM_NOT_FOUND"}),
+        ("/v1/chat-report-reasons", "get"): ("채팅 신고 사유 조회", "200", set()),
+        ("/v1/chat-room/{room_id}/reports", "post"): (
+            "채팅방 신고",
+            "201",
+            {"VALIDATION_ERROR", "FORBIDDEN", "CHAT_ROOM_NOT_FOUND", "DUPLICATE_CHAT_REPORT"},
+        ),
+        ("/v1/user/{user_id}/block", "post"): ("사용자 차단", "200", {"SELF_BLOCK_NOT_ALLOWED", "BLOCK_TARGET_NOT_FOUND"}),
+        ("/v1/user/{user_id}/block", "delete"): ("사용자 차단 해제", "204", set()),
+        ("/v1/user/blocks", "get"): ("차단 목록 조회", "200", set()),
+        ("/v1/admin/chat-reports", "get"): ("채팅 신고 목록 조회 (관리자 전용)", "200", set()),
+        ("/v1/admin/chat-reports/{report_id}/accept", "post"): (
+            "채팅 신고 승인 (관리자 전용)",
+            "200",
+            {"CHAT_REPORT_NOT_FOUND", "CHAT_REPORT_NOT_REVIEWABLE"},
+        ),
+        ("/v1/admin/chat-reports/{report_id}/reject", "post"): (
+            "채팅 신고 반려 (관리자 전용)",
+            "200",
+            {"CHAT_REPORT_NOT_FOUND", "CHAT_REPORT_NOT_REVIEWABLE"},
+        ),
+    }
+
+    for (path, method), (summary, success, error_codes) in expected.items():
+        operation = paths[path][method]
+        assert operation["summary"] == summary, (path, method)
+        assert success in operation["responses"], (path, method)
+        if success != "204":
+            assert "example" in operation["responses"][success]["content"]["application/json"], (path, method)
+        documented = {
+            example["value"]["error"]["code"]
+            for status_code, response in operation["responses"].items()
+            if status_code.startswith(("4", "5"))
+            for example in response.get("content", {}).get("application/json", {}).get("examples", {}).values()
+        }
+        assert error_codes <= documented, (path, method, error_codes - documented)
+
+    offer_errors = {
+        example["value"]["error"]["code"]
+        for response in paths["/v1/offer"]["post"]["responses"].values()
+        for example in response.get("content", {}).get("application/json", {}).get("examples", {}).values()
+    }
+    assert "OFFER_BLOCKED" in offer_errors
+    accept_errors = {
+        example["value"]["error"]["code"]
+        for response in paths["/v1/offer/{offer_id}/accept"]["post"]["responses"].values()
+        for example in response.get("content", {}).get("application/json", {}).get("examples", {}).values()
+    }
+    assert "OFFER_MATCH_BLOCKED" in accept_errors
+
+    components = schema["components"]["schemas"]
+    for name in ("ChatRoomListItemResponse", "ChatRoomDetailResponse"):
+        properties, required = components[name]["properties"], set(components[name]["required"])
+        assert {"isPinned", "isMuted", "blockStatus"} <= required, name
+        assert properties["isPinned"]["type"] == properties["isMuted"]["type"] == "boolean"
+        assert properties["blockStatus"] == _ref("BlockStatus") or properties["blockStatus"].get("$ref") == _ref("BlockStatus")["$ref"]

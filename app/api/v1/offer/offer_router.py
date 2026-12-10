@@ -74,7 +74,10 @@ class OfferOwnerSearchRequest:
     response_model=ApiResponse[OfferResponse],
     status_code=status.HTTP_201_CREATED,
     summary="꼬붕 지원 등록",
-    description="정산 계좌가 등록된 꼬붕이 요청에 수행 지원을 등록합니다.",
+    description=(
+        "정산 계좌가 등록된 꼬붕이 요청에 수행 지원을 등록합니다. "
+        "행님과 꼬붕 중 한쪽이라도 상대를 차단했으면 403 OFFER_BLOCKED입니다(누가 차단했는지는 알리지 않습니다)."
+    ),
     responses={
         201: success_response(OFFER_CREATE_EXAMPLE),
         **error_responses(
@@ -85,6 +88,7 @@ class OfferOwnerSearchRequest:
             AppError.PROPOSAL_NOT_OPEN,
             AppError.DUPLICATE_OFFER,
             AppError.SETTLEMENT_ACCOUNT_REQUIRED,
+            AppError.OFFER_BLOCKED,
         ),
     },
 )
@@ -175,7 +179,10 @@ def get_offer(
     response_model=ApiResponse[OfferAcceptResponse],
     status_code=status.HTTP_201_CREATED,
     summary="지원 수락",
-    description="행님이 지원을 수락하고 요청/지원 상태를 매칭 상태로 전환합니다.",
+    description=(
+        "행님이 지원을 수락하고 요청/지원 상태를 매칭 상태로 전환합니다. "
+        "행님과 꼬붕 중 한쪽이라도 상대를 차단했으면 403 OFFER_MATCH_BLOCKED이고 지원은 대기로 남습니다."
+    ),
     responses={
         201: success_response(OFFER_ACCEPT_EXAMPLE),
         **error_responses(
@@ -185,6 +192,7 @@ def get_offer(
             AppError.FORBIDDEN,
             AppError.OFFER_NOT_ACCEPTABLE,
             AppError.PROPOSAL_NOT_MATCHABLE,
+            AppError.OFFER_MATCH_BLOCKED,
         ),
     },
 )

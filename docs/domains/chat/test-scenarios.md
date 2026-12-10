@@ -1,7 +1,7 @@
 # Chat Test Scenarios
 
-> 상태: 구현됨 (모든 시나리오가 테스트에 연결됨. 사용자 차단 시나리오는 차단 구현 전까지 skip)
-> 요구사항 정본: [`chat-requirements.md`](../../product-specs/chat-requirements.md) (`CHAT-REQ-*`)
+> 상태: 구현됨 (모든 시나리오가 테스트에 연결됨)
+> 요구사항 정본: [`chat-requirements.md`](../../product-specs/chat-requirements.md) (`CHAT-REQ-*`), 채팅 신고 [`chat-reporting.md`](../../product-specs/chat-reporting.md) (CHAT-REQ-034), 사용자 차단 [`user-block.md`](../../product-specs/user-block.md) (CHAT-REQ-035·036)
 
 기준 테스트 파일: `tests/test_chat_service.py`(단위), `tests/test_chat_integration.py`(통합), `tests/test_chat_realtime_integration.py`(실시간 연결 통합, 예정)
 
@@ -11,7 +11,7 @@
 
 - 테스트 위치 약어: `service` = `tests/test_chat_service.py`(단위), `api` = `tests/test_chat_integration.py`(통합), `realtime` = `tests/test_chat_realtime_integration.py`(실시간 연결 통합)
 - 푸시는 기존 테스트처럼 가짜 FCM 발송기로 발송 내용을 확인한다.
-- **(차단 후)** 표시는 차단 구현([`user-block.md`](../../product-specs/user-block.md)) 뒤에 활성화한다. 그 전에는 skip으로 둔다.
+- **(차단 후)** 표시는 차단 구현([`user-block.md`](../../product-specs/user-block.md)) 뒤에 활성화한 시나리오다. 2026-12-10 차단 구현으로 모두 활성화했다.
 - **(동시)** 표시는 두 요청을 동시에 보내 결과를 확인하는 테스트다.
 - 공통 Outbox 동작(발행 재시도, 전달 중복 방지, DEAD 재처리, 정리)은 [`../outbox/test-scenarios.md`](../outbox/test-scenarios.md)(`OUTBOX-TS-*`)에서 확인한다. CHAT-TS-102~104, 107~109는 그 문서로 옮겼고 번호는 비워 둔다.
 - 앱이 지켜야 하는 규칙(채팅 ID로 중복 표시 제거, 오래된 이벤트 무시, 앱이 켜져 있을 때 푸시 표시 방식)은 서버 테스트 대상이 아니다. 서버는 그 규칙에 필요한 값(채팅 ID, 이벤트 순서 값)을 내려주는지만 검증한다.
@@ -39,7 +39,7 @@
 | CHAT-TS-019 | CHAT-REQ-007 | Given 대기 중인 지원 / When 꼬붕이 지원을 취소하거나 회원 탈퇴 / Then 채팅방이 `CLOSED`·`OFFER_CANCELLED` | integration | `api` |
 | CHAT-TS-020 | CHAT-REQ-007 | Given 지원이 2건 있는 요청 / When 행님이 매칭 전에 요청을 취소 / Then 두 채팅방 모두 `CLOSED`·`PROPOSAL_CANCELLED` | integration | `api` |
 | CHAT-TS-021 | CHAT-REQ-007 | Given 매칭 전 요청과 매칭 후 요청 / When 관리자가 각각 취소 / Then `CLOSED`가 아니던 채팅방이 `CLOSED`·`ADMIN_CANCELLED` | integration | `api` |
-| CHAT-TS-022 | CHAT-REQ-007, CHAT-REQ-021 | Given 대기 지원이 있는 신고된 요청 / When 관리자가 신고를 승인 / Then 대기 지원 채팅방이 `CLOSED`·`ADMIN_CANCELLED`이고 시스템 채팅은 생기지 않는다 | integration | `api` |
+| CHAT-TS-022 | CHAT-REQ-007, CHAT-REQ-021 | Given 대기 지원과 취소된 지원이 있는 신고된 요청 / When 관리자가 신고를 승인 / Then 대기 지원 채팅방이 `CLOSED`·`ADMIN_CANCELLED`이고 행님·꼬붕에게 게시글 신고 승인 안내가 한 번 남는다. 이미 닫힌 채팅방에는 남지 않고 행님 알림도 만들지 않는다 | integration | `api` |
 | CHAT-TS-023 | CHAT-REQ-007 | Given 진행 중인 임무 / When 행님 또는 꼬붕이 분쟁 접수 후 관리자가 판정 / Then 접수 시 `INACTIVE`·`ORDERER_DISPUTED` 또는 `RUNNER_DISPUTED`, 판정 시 `CLOSED`·`DISPUTE_COMPLETED` 또는 `DISPUTE_FAILED` | integration | `api` |
 | CHAT-TS-024 | CHAT-REQ-007 | Given 이벤트(매칭, 미선정, 취소, 분쟁, 판정, 양측 확인) / When 채팅방 상태 변경 규칙에 넣음 / Then [상태 이유](../../product-specs/chat-requirements.md#상태-이유-statusreason) 표와 같은 상태와 `statusReason`이 나온다 | unit | `service` |
 | CHAT-TS-025 | CHAT-REQ-008 | Given 진행 중인 임무 / When 한쪽만 임무 완료(확인), 이어서 다른 쪽도 /  Then 첫 확인 뒤에는 `ACTIVE`, 두 번째 확인 뒤에는 `CLOSED`·`ALL_CONFIRMED` | integration | `api` |
@@ -130,3 +130,19 @@
 | CHAT-TS-115 | CHAT-REQ-031 | Given 꼬붕이 첫 인사와 함께 지원 / When 행님이 지원자 목록·지원 상세를, 꼬붕이 내 지원 목록을 조회 / Then 모든 응답의 `chatRoomId`가 그 지원의 채팅방 ID다 | integration | `api` |
 | CHAT-TS-116 | CHAT-REQ-031, CHAT-REQ-014 | Given 행님·꼬붕 역할로 여러 요청에 채팅방이 있음 / When `proposalId`로 채팅 목록 조회 / Then 그 요청의 내 채팅방만 목록과 같은 순서로 오고, 닫힌 채팅방도 포함하며, 내 채팅방이 없는 요청이면 빈 목록이다 | integration | `api` |
 | CHAT-TS-117 | CHAT-REQ-031 | Given 채팅방 / When 행님·꼬붕이 채팅방 상세 조회 / Then 요청의 `errandFee`와 `deadline`이 요청 상세와 같다 | integration | `api` |
+| CHAT-TS-118 | CHAT-REQ-032, CHAT-REQ-014 | Given 마지막 채팅 시각이 다른 채팅방 3개 / When 행님이 가장 오래된 방과 중간 방을 고정하고 목록 조회 / Then 고정한 두 방이 마지막 채팅순으로 먼저, 고정하지 않은 방이 뒤에 오고 `isPinned`가 맞으며, 꼬붕의 목록 순서와 `isPinned`는 바뀌지 않는다 | integration | `api` |
+| CHAT-TS-119 | CHAT-REQ-032, CHAT-REQ-014 | Given 고정한 채팅방과 고정하지 않은 채팅방이 섞여 한 페이지보다 많음 / When `size=1`로 끝까지 넘겨 조회 / Then 고정 방 다음 고정하지 않은 방 순서로 빠지거나 겹치는 채팅방이 없다 | integration | `api` |
+| CHAT-TS-120 | CHAT-REQ-032, CHAT-REQ-033 | Given `CLOSED` 채팅방 / When 참여자가 고정·알림 끄기를 두 번씩 하고 해제·켜기도 두 번씩 함, 제3자도 시도 / Then 모두 성공하고 응답과 상세의 `isPinned`·`isMuted`가 바뀌며 채팅방 `version`은 그대로이고, 제3자는 `403` | integration | `api` |
+| CHAT-TS-121 | CHAT-REQ-033, CHAT-REQ-018 | Given 꼬붕이 알림을 끈 채팅방 / When 행님이 채팅을 보내고 이어서 지원 취소 시스템 채팅이 저장됨 / Then 꼬붕에게 일반 채팅 푸시는 없고 안읽음 수는 늘며, 시스템 채팅 푸시는 간다 | integration | `api` |
+| CHAT-TS-122 | CHAT-REQ-034 | Given 활성·비활성 게시글 신고 사유 / When 채팅 신고 사유를 조회 / Then 게시글 신고 사유 조회와 같은 활성 사유가 같은 순서로 온다 | integration | `api` |
+| CHAT-TS-123 | CHAT-REQ-034 | Given `ACTIVE` 채팅방 / When 꼬붕이 사유와 상세 사유로 신고 / Then `201`로 `PENDING` 신고가 상대(행님)를 대상으로 접수되고 채팅방 상태·전송 가능 여부·시스템 채팅은 그대로다 | integration | `api` |
+| CHAT-TS-124 | CHAT-REQ-034 | Given 채팅방과 기타(`requiresDetail`) 사유 / When 상세 사유 없이, 없는 사유로, 제3자가, 없는 채팅방에 신고 / Then 각각 `400 VALIDATION_ERROR`, `400 VALIDATION_ERROR`, `403 FORBIDDEN`, `404 CHAT_ROOM_NOT_FOUND`이고 신고가 남지 않는다 | integration | `api` |
+| CHAT-TS-125 | CHAT-REQ-034 | Given 처리 대기 신고가 있는 채팅방 / When 같은 사람이 다시 신고, 관리자가 반려한 뒤 다시 신고, 상대방이 신고 / Then 처음은 `409 DUPLICATE_CHAT_REPORT`, 반려 뒤와 상대방 신고는 접수된다 | integration | `api` |
+| CHAT-TS-126 | CHAT-REQ-034 | Given 채팅방 / When 같은 사람이 같은 신고를 동시에 2번 보냄 **(동시)** / Then 하나만 접수되고 다른 하나는 `409 DUPLICATE_CHAT_REPORT`다 | integration | `api` |
+| CHAT-TS-127 | CHAT-REQ-034 | Given 신고 2건 / When 관리자가 상태별 목록을 보고 하나는 승인, 하나는 반려한 뒤 다시 처리 / Then 목록에 채팅방·신고자·대상자·사유가 나오고, 처리 결과가 `ACCEPTED`·`REJECTED`가 되며, 다시 처리하면 `409 CHAT_REPORT_NOT_REVIEWABLE`, 채팅방은 그대로다 | integration | `api` |
+| CHAT-TS-128 | CHAT-REQ-035 | Given 사용자 둘 / When 차단을 두 번 하고 목록을 본 뒤 해제를 두 번 함 / Then 두 번째 차단도 성공하고 처음 차단 시각을 유지하며, 목록에 한 명이 나오고, 해제는 둘 다 `204`이며 목록이 빈다 | integration | `api` |
+| CHAT-TS-129 | CHAT-REQ-035 | Given 사용자 / When 자기 자신, 없는 사용자, 탈퇴한 사용자를 차단 / Then 각각 `400 SELF_BLOCK_NOT_ALLOWED`, `404 BLOCK_TARGET_NOT_FOUND`, `404 BLOCK_TARGET_NOT_FOUND`이고, 차단해 둔 사용자가 탈퇴하면 목록에 `"탈퇴한 사용자"`로 나오고 해제할 수 있다 | integration | `api` |
+| CHAT-TS-130 | CHAT-REQ-035, CHAT-REQ-014 | Given 두 사람 사이의 채팅방 2개(역할이 다름) / When 한쪽이 차단, 이어서 다른 쪽도 차단 / Then 두 채팅방 목록·상세의 `blockStatus`가 차단한 쪽은 `BLOCKED_BY_ME`, 차단당한 쪽은 `BLOCKED_BY_PARTNER`이고, 둘 다 차단하면 양쪽 모두 `BLOCKED_BY_ME`다 | integration | `api` |
+| CHAT-TS-131 | CHAT-REQ-036 | Given 행님이 꼬붕을 차단한 경우와 꼬붕이 행님을 차단한 경우 / When 꼬붕이 행님의 요청에 지원 / Then 둘 다 같은 문구의 `403 OFFER_BLOCKED`이고 지원·채팅방·채팅이 남지 않는다 | integration | `api` |
+| CHAT-TS-132 | CHAT-REQ-036 | Given 꼬붕이 지원한 뒤 한쪽이 상대를 차단 / When 행님이 그 지원을 매칭 / Then `403 OFFER_MATCH_BLOCKED`이고 요청·지원·채팅방 상태가 바뀌지 않으며, 해제하면 매칭된다 | integration | `api` |
+| CHAT-TS-133 | CHAT-REQ-035, CHAT-REQ-009 | Given 한쪽이 차단한 `ACTIVE` 채팅방 / When 차단을 해제한 뒤 양쪽이 전송 / Then 둘 다 저장된다 | integration | `api` |

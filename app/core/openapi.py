@@ -1115,6 +1115,9 @@ CHAT_ROOM_DETAIL_EXAMPLE = {
         "myLastReadSeq": 0,
         "partnerLastReadSeq": 0,
         "version": 0,
+        "isPinned": False,
+        "isMuted": False,
+        "blockStatus": "NONE",
         "createdAt": EXAMPLE_CREATED_AT,
     },
     "message": "Success",
@@ -1300,6 +1303,8 @@ CHAT_ROOM_LIST_EXAMPLE = {
                 "proposalStatus": "OFFERED",
                 "offerStatus": "WAITING",
                 "blockStatus": "NONE",
+                "isPinned": True,
+                "isMuted": False,
                 "createdAt": EXAMPLE_CREATED_AT,
             }
         ],
@@ -1307,6 +1312,81 @@ CHAT_ROOM_LIST_EXAMPLE = {
     },
     "message": "Success",
 }
+
+CHAT_ROOM_PIN_EXAMPLE = {
+    "success": True,
+    "data": {"roomId": EXAMPLE_CHAT_ROOM_ID, "isPinned": True, "isMuted": False},
+    "message": "Success",
+}
+CHAT_ROOM_UNPIN_EXAMPLE = {
+    "success": True,
+    "data": {"roomId": EXAMPLE_CHAT_ROOM_ID, "isPinned": False, "isMuted": False},
+    "message": "Success",
+}
+CHAT_ROOM_MUTE_EXAMPLE = {
+    "success": True,
+    "data": {"roomId": EXAMPLE_CHAT_ROOM_ID, "isPinned": False, "isMuted": True},
+    "message": "Success",
+}
+CHAT_ROOM_UNMUTE_EXAMPLE = {
+    "success": True,
+    "data": {"roomId": EXAMPLE_CHAT_ROOM_ID, "isPinned": False, "isMuted": False},
+    "message": "Success",
+}
+
+REPORT_REASONS_EXAMPLE = {
+    "success": True,
+    "data": [
+        {"id": 1, "questionText": "광고 또는 스팸이에요", "displayOrder": 1, "requiresDetail": False},
+        {"id": 5, "questionText": "기타", "displayOrder": 5, "requiresDetail": True},
+    ],
+    "message": "Success",
+}
+
+CHAT_REPORT_CREATE_EXAMPLE = {
+    "success": True,
+    "data": {
+        "id": 7,
+        "roomId": EXAMPLE_CHAT_ROOM_ID,
+        "reasonQuestionId": 2,
+        "reasonQuestionText": "욕설이나 혐오 표현이 있어요",
+        "detailReason": "채팅에서 계속 욕을 했어요.",
+        "status": "PENDING",
+        "createdAt": EXAMPLE_CREATED_AT,
+    },
+    "message": "신고가 접수되었습니다.",
+}
+
+ADMIN_CHAT_REPORT_EXAMPLE = {
+    "id": 7,
+    "roomId": EXAMPLE_CHAT_ROOM_ID,
+    "proposalId": 1,
+    "reporterId": EXAMPLE_RUNNER_ID,
+    "reporterName": EXAMPLE_RUNNER_NAME,
+    "reportedUserId": EXAMPLE_USER_ID,
+    "reportedUserName": EXAMPLE_ORDERER_NAME,
+    "reasonQuestionId": 2,
+    "reasonQuestionText": "욕설이나 혐오 표현이 있어요",
+    "detailReason": "채팅에서 계속 욕을 했어요.",
+    "status": "PENDING",
+    "createdAt": EXAMPLE_CREATED_AT,
+    "reviewedAt": None,
+}
+ADMIN_CHAT_REPORT_PAGE_EXAMPLE = _admin_page(ADMIN_CHAT_REPORT_EXAMPLE)
+ADMIN_CHAT_REPORT_ACCEPTED_EXAMPLE = {
+    "success": True,
+    "data": {**ADMIN_CHAT_REPORT_EXAMPLE, "status": "ACCEPTED", "reviewedAt": EXAMPLE_UPDATED_AT},
+    "message": "신고가 승인되었습니다.",
+}
+ADMIN_CHAT_REPORT_REJECTED_EXAMPLE = {
+    "success": True,
+    "data": {**ADMIN_CHAT_REPORT_EXAMPLE, "status": "REJECTED", "reviewedAt": EXAMPLE_UPDATED_AT},
+    "message": "신고가 반려되었습니다.",
+}
+
+BLOCKED_USER_EXAMPLE = {"userId": EXAMPLE_RUNNER_ID, "name": EXAMPLE_RUNNER_NAME, "blockedAt": EXAMPLE_CREATED_AT}
+USER_BLOCK_EXAMPLE = {"success": True, "data": BLOCKED_USER_EXAMPLE, "message": "Success"}
+USER_BLOCK_LIST_EXAMPLE = {"success": True, "data": [BLOCKED_USER_EXAMPLE], "message": "Success"}
 
 CHAT_MESSAGE_SEND_EXAMPLE = {
     "success": True,

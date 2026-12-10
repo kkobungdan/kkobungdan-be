@@ -55,11 +55,15 @@
 | 레이어 | 위치 | 책임 |
 |--------|------|------|
 | API | `app/api/v1/chat/chat_router.py` | 채팅방 목록·상세, 채팅 조회·전송, 읽음·전체 읽음, 안읽음 수 |
-| API (관리자) | `app/api/v1/admin/admin_chat_router.py` | 관리자 채팅방 조회·채팅 조회 (읽음 상태를 바꾸지 않음) |
+| API (관리자) | `app/api/v1/admin/admin_chat_router.py` | 관리자 채팅방 조회·채팅 조회 (읽음 상태를 바꾸지 않음), 채팅 신고 목록·승인·반려 |
+| API | `app/api/v1/chat/chat_report_router.py` | 채팅 신고 사유 조회 (`/v1/chat-report-reasons`) |
+| API | `app/api/v1/user_auth/user_router.py` | 사용자 차단·해제·차단 목록 (`/v1/user/{userId}/block`, `/v1/user/blocks`) |
 | Service (관리자) | `app/services/chat/chat_admin_service.py` | 요청별 채팅방 목록, 채팅 조회(행님·꼬붕 문구 함께) |
 | 데이터 마이그레이션 | `alembic/versions/0037_backfill_chat_rooms.py` | 배포 때 채팅방이 없는 기존 지원마다 채팅방 생성. 여러 번 실행해도 같다 |
 | 실시간 | `app/realtime/ws_router.py`, `app/realtime/hub.py` | WebSocket 인증·연결 등록·ping·토큰 만료 시 종료, 사용자별 이벤트 전송 |
-| Service | `app/services/chat/chat_room_service.py` | 채팅방 조회, 참여 권한 확인, 목록 정렬 |
+| Service | `app/services/chat/chat_room_service.py` | 채팅방 조회, 참여 권한 확인, 목록 정렬, 고정·알림 끄기 (CHAT-REQ-032·033) |
+| Service | `app/services/chat/chat_report_service.py` | 채팅방 신고 접수, 관리자 목록·승인·반려 (CHAT-REQ-034) |
+| Service | `app/services/chat/blocking.py` | 차단 여부 조회(채팅·지원이 의존하는 유일한 입구), 차단·해제·목록 (CHAT-REQ-035) |
 | Service | `app/services/chat/chat_message_service.py` | 일반 채팅 전송(검증·순번·중복 방지), 조회(이전·이후 페이지) |
 | Service | `app/services/chat/chat_read_service.py` | 읽음 위치 이동(뒤로만), 전체 읽음, 안읽음 수 계산 |
 | Service | `app/services/chat/chat_lifecycle.py` | 다른 도메인이 부르는 입구. 채팅방 생성, 상태·`statusReason` 변경, 시스템 채팅 저장 |
@@ -118,10 +122,13 @@
 | `last_seq` | BIGINT, 기본 0 | 마지막으로 매긴 채팅 순번 |
 | `last_message_at` | DATETIME(6), NULL | 목록 정렬용. 채팅이 없으면 `created_at`으로 정렬 |
 | `orderer_last_read_seq`, `runner_last_read_seq` | BIGINT, 기본 0 | 참여자별 읽음 위치 |
-| `version` | BIGINT, 기본 0 | 상태·읽음 이벤트의 순서 값 (CHAT-REQ-028). 채팅방 상태나 읽음 위치가 바뀔 때마다 1 증가 |
+| `version` | BIGINT, 기본 0 | 상태·읽음·차단 이벤트의 순서 값 (CHAT-REQ-028). 채팅방 상태, 읽음 위치, 두 참여자 사이의 차단이 바뀔 때마다 1 증가 |
+| `orderer_pinned`, `runner_pinned` | BOOLEAN, 기본 0 | 참여자별 상단 고정 (CHAT-REQ-032). 바뀌어도 `version`은 그대로 |
+| `orderer_muted`, `runner_muted` | BOOLEAN, 기본 0 | 참여자별 알림 끄기 (CHAT-REQ-033). 바뀌어도 `version`은 그대로 |
 | `created_at`, `updated_at` | DATETIME(6) | UTC |
 
-- 목록 조회: `(orderer_id, last_message_at)`, `(runner_id, last_message_at)` 인덱스로 두 역할을 각각 읽어 합친다.
+- 목록 조회: `(orderer_id, last_message_at)`, `(runner_id, last_message_at)` 인덱스로 두 역할을 각각 읽어 합친다. 정렬 키는 `(내 고정 여부, coalesce(last_message_at, created_at), id)` 내림차순이고 커서는 이 세 값을 담는다. 고정 여부는 내 역할 컬럼(`CASE WHEN orderer_id = 나 THEN orderer_pinned ELSE runner_pinned END`)이다.
+- 고정·알림 끄기를 참여자별 컬럼으로 둔 이유: 참여자가 2명으로 고정이고 읽음 위치도 같은 방식이다. 별도 설정 테이블을 두면 목록 정렬마다 조인이 필요하다.
 - 참여자가 2명으로 고정이라 참여자 테이블을 따로 두지 않는다.
 
 ### `chat_messages`
@@ -146,9 +153,20 @@
 
 `outbox_events`, `event_deliveries`는 공통 모듈의 테이블이다. 구조는 [`outbox.md` 데이터 모델](./outbox.md#데이터-모델)을 따른다.
 
+### `chat_reports`, `user_blocks`
+
+구조는 [`../generated/db-schema.md`](../generated/db-schema.md)를 따른다.
+
+- `chat_reports`: 신고 사유는 게시글 신고 사유 테이블을 함께 쓴다([`chat-reporting.md`](../product-specs/chat-reporting.md)). 같은 사람·같은 채팅방의 `PENDING` 신고는 하나뿐이어야 하지만 처리 뒤에는 다시 신고할 수 있어 유니크 제약으로 표현할 수 없다. 그래서 신고 접수는 채팅방 행을 `SELECT … FOR UPDATE`로 잠근 뒤 잠그는 조회로 대기 신고를 확인한다.
+- `user_blocks`: 방향 있는 사용자 간 관계(`blocker_id`, `blocked_id`, UNIQUE). 해제는 행 삭제다.
+
 ### 차단
 
-차단 테이블과 API는 [`user-block.md`](../product-specs/user-block.md) 구현 때 만든다. 채팅 쪽은 전송·응답·이벤트에서 "차단 여부 조회" 함수 하나에만 의존하게 두고, 그 전까지는 항상 "차단 없음"을 돌려준다.
+채팅·지원 쪽은 `app/services/chat/blocking.py`의 차단 여부 조회(`block_status`, `is_blocked_between`)에만 의존한다.
+
+- 차단·해제는 `user_blocks`를 바꾸고, 두 사람 사이의 모든 채팅방(역할 무관)을 `id` 순으로 잠근 뒤 채팅방마다 `version`을 올리고 `chat.room.updated`를 기록한다. 같은 트랜잭션이다.
+- 채팅 전송은 채팅방 행을 잠근 뒤 잠그는 조회(`FOR SHARE`)로 차단을 확인한다. 차단·해제도 같은 채팅방 행을 잠그므로, 둘이 겹치면 먼저 잠근 쪽이 확정되고 뒤의 전송은 확정된 차단을 본다(CHAT-REQ-025).
+- 지원 등록·매칭은 요청 행을 잠근 뒤 일반 조회로 양방향 차단을 확인한다(CHAT-REQ-036). 차단·해제는 채팅방만 잠그므로 같은 순간 경합은 막지 않으며, 차단 직후 이미 만들어진 지원·채팅방은 전송 차단으로 막는다.
 
 ## 핵심 처리
 
@@ -191,12 +209,12 @@
 | type | 받는 사람 | 내용 |
 |------|-----------|------|
 | `chat.message.created` | 두 참여자 | `roomId`, `message`(채팅 조회 응답과 같은 형식: `id`, `seq`, `type`, `senderId`, 보는 사람 기준 `content`·`systemTitle`, `systemEvent`, `createdAt`) |
-| `chat.room.updated` | 두 참여자 | `roomId`, `status`, `statusReason`, `proposalStatus`, `offerStatus`, `version`. 완료 확인 여부는 `offerStatus`(`RUNNER_COMPLETED`)·`proposalStatus`(`ORDER_COMPLETED`)로 나타난다 |
+| `chat.room.updated` | 두 참여자 | `roomId`, `status`, `statusReason`, `proposalStatus`, `offerStatus`, 받는 사람 기준 `blockStatus`, `version`. 완료 확인 여부는 `offerStatus`(`RUNNER_COMPLETED`)·`proposalStatus`(`ORDER_COMPLETED`)로 나타난다. 차단·해제 때도 보낸다 |
 | `chat.read.updated` | 상대방 | `roomId`, 읽은 사람의 `lastReadSeq`, `version` |
 | `chat.unread.updated` | 본인 | `roomId`, `unreadCount`, `totalUnreadCount`. 새 채팅을 받은 쪽과 읽은 사람에게 보낸다 |
 | `ping` | 연결된 사용자 | 30초마다. 앱은 무시한다 |
 
-- `version`은 채팅방마다 하나의 순서 값이다. 채팅방 상태·요청·지원 상태가 바뀌거나 읽음 위치가 움직일 때마다 1 오른다. 앱은 채팅방별로 받은 `version`보다 작은 `chat.room.updated`·`chat.read.updated`는 무시한다(CHAT-REQ-028).
+- `version`은 채팅방마다 하나의 순서 값이다. 채팅방 상태·요청·지원 상태·차단이 바뀌거나 읽음 위치가 움직일 때마다 1 오른다. 앱은 채팅방별로 받은 `version`보다 작은 `chat.room.updated`·`chat.read.updated`는 무시한다(CHAT-REQ-028).
 - 이벤트 내용(outbox `payload`)에 참여자 ID를 넣어 둔다. 받을 연결이 하나도 없으면 `chat.realtime`은 DB를 보지 않고 `SKIPPED`로 끝낸다.
 
 - 끊긴 동안 놓친 것은 REST로 복구한다: 채팅방별 `afterSeq` 조회, 채팅방 목록, 상세(읽음 위치·상태).
@@ -212,6 +230,7 @@
 - 배지는 채팅 안읽음 합계 + 알림 미읽음 수. 기존 알림 푸시도 같은 값을 보내도록 `fcm_service`의 고정값 `badge=1`을 바꾼다.
 - 푸시 `data`는 `type=CHAT`, `roomId`, `messageId`, `seq`. 앱은 `roomId`로 그 채팅방으로 이동한다.
 - 시스템 채팅은 참여자 둘 다에게 갈 수 있다. 한쪽만 실패해도 전달 전체를 다시 시도하고, 이미 받은 쪽은 묶음 키로 대체되어 하나로 보인다.
+- 받는 사람이 그 채팅방 알림을 껐으면(`*_muted`) 일반 채팅 푸시를 보내지 않는다. 시스템 채팅 푸시는 보낸다(CHAT-REQ-033).
 - 시스템 채팅의 푸시 대상은 `system_chat.py` 표를 따른다. 지원 이후 기존 알림은 제거하고 그 수신자도 시스템 채팅 푸시 대상으로 포함한다. 기존 알림 제목은 `systemTitle`, 본문은 `content`로 조회/실시간에 제공한다. 푸시도 같은 제목·본문을 사용하며 별도 제목이 없는 시스템 안내만 상대 이름을 제목으로 쓴다.
 
 ## 이벤트 전달 (Transactional Outbox)
@@ -225,7 +244,7 @@
 | 이벤트 유형 | 기록하는 곳 | 내용 |
 |-------------|-------------|------|
 | `chat.message.created` | 채팅 전송, 시스템 채팅 저장 | 채팅 ID, `seq`, 유형, 보낸 사람, 시스템 사건 코드·값 |
-| `chat.room.updated` | 채팅방 상태 변경, 요청·지원 상태·완료 확인 변경 | 상태, `statusReason`, 요청·지원 상태, 완료 확인 여부, `version` |
+| `chat.room.updated` | 채팅방 상태 변경, 요청·지원 상태·완료 확인 변경, 차단·해제 | 상태, `statusReason`, 요청·지원 상태, 완료 확인 여부, 방향별 차단 여부(`ordererBlockedRunner`, `runnerBlockedOrderer`), `version`. `chat.realtime`이 받는 사람 기준 `blockStatus`로 바꿔 보낸다 |
 | `chat.read.updated` | 읽음, 전체 읽음 | 읽은 사람, 마지막 읽은 `seq`, `version` |
 
 안읽음 수 이벤트(`chat.unread.updated`)는 따로 기록하지 않고, `chat.realtime`이 위 이벤트를 보낼 때 받는 사람의 안읽음 수를 계산해 함께 보낸다.
@@ -235,7 +254,7 @@
 | 전달 대상 | 받는 이벤트 | 하는 일 | 재시도 정책 |
 |-----------|-------------|---------|-------------|
 | `chat.realtime` | 세 가지 모두 | 받는 사람을 정해 hub로 WebSocket 전송 | 재시도 없음. 연결이 없거나 전송 오류면 `SKIPPED`. 앱은 재연결 후 REST로 복구 (CHAT-REQ-016) |
-| `chat.push` | `chat.message.created` | 받는 사람·문구·배지를 정해 FCM 전송. 일반 채팅의 보낸 사람 본인·알림 꺼짐은 `SKIPPED` | 최대 5회, 5초·30초·1분·2분·4분, 유효 10분. 초과 시 `DEAD` + 알림 |
+| `chat.push` | `chat.message.created` | 받는 사람·문구·배지를 정해 FCM 전송. 일반 채팅의 보낸 사람 본인·알림 꺼짐(`alarm_enabled`)·그 채팅방 알림 끄기(일반 채팅만)는 `SKIPPED` | 최대 5회, 5초·30초·1분·2분·4분, 유효 10분. 초과 시 `DEAD` + 알림 |
 
 - `chat.push`는 같은 채팅방 푸시를 FCM 묶음 키(`chat-room-{id}`)로 대체하므로, 결과 기록 전 중단으로 한 번 더 보내도 사용자에게는 하나로 보인다(멱등).
 - `chat.realtime`은 앱이 채팅 ID와 `version`으로 중복을 거른다(CHAT-REQ-028).
@@ -255,6 +274,14 @@
 | GET | `/v1/chat-room/{roomId}/messages?afterSeq=` | 놓친 채팅 복구 |
 | POST | `/v1/chat-room/{roomId}/messages` | 채팅 전송 `{clientMessageId, content}` |
 | POST | `/v1/chat-room/{roomId}/read` | 읽음 `{seq}` |
+| PUT·DELETE | `/v1/chat-room/{roomId}/pin` | 상단 고정·해제 (CHAT-REQ-032) |
+| PUT·DELETE | `/v1/chat-room/{roomId}/mute` | 알림 끄기·켜기 (CHAT-REQ-033) |
+| GET | `/v1/chat-report-reasons` | 채팅 신고 사유 (게시글 신고 사유와 같음) |
+| POST | `/v1/chat-room/{roomId}/reports` | 채팅방 신고 `{reasonQuestionId, detailReason}` (CHAT-REQ-034) |
+| POST·DELETE | `/v1/user/{userId}/block` | 차단·해제 (CHAT-REQ-035) |
+| GET | `/v1/user/blocks` | 내 차단 목록 |
+| GET | `/v1/admin/chat-reports?status=` | 관리자 채팅 신고 목록 |
+| POST | `/v1/admin/chat-reports/{reportId}/accept`·`/reject` | 관리자 채팅 신고 처리 |
 | POST | `/v1/offer` (변경) | 첫 인사 `greeting` 필수 추가 |
 | GET | `/v1/admin/chat-room?proposalId=` | 관리자 채팅방 조회 |
 | GET | `/v1/admin/chat-room/{roomId}/messages` | 관리자 채팅 조회 |
@@ -290,7 +317,7 @@
 - Outbox 공통 리스크(주기 조회 부하, at-least-once)는 [`outbox.md` 리스크](./outbox.md#리스크)를 따른다.
 - 배포로 앱이 재시작되면 모든 WebSocket이 끊긴다. 앱은 재연결 후 REST로 복구한다(CHAT-REQ-016).
 - 기존 상태 변경 서비스에 요청 행 잠금을 넣으면 처리 순서가 바뀔 수 있다. 기존 통합 테스트로 회귀를 확인한다.
-- 사용자 차단, 채팅 신고, 사진 전송, 보관 기한은 이 설계 밖이다.
+- 사진 전송, 보관 기한은 이 설계 밖이다. 사용자 차단과 채팅 신고는 2026-12-10에 더했다([`2026-12-10-chat-room-menu.md`](../exec-plans/active/2026-12-10-chat-room-menu.md)).
 
 ## 구현 순서
 

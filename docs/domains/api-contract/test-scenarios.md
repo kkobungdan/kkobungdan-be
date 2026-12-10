@@ -57,5 +57,6 @@
 | API-TS-036 | 앱 코드는 raw `HTTPException`을 던지지 않는다 | `test_errors.py::test_no_raw_http_exception_is_raised_in_app_code` |
 | API-TS-037 | 대체 에러는 원래 예외 문구를 노출하지 않는다 | `test_errors.py::test_fallback_error_does_not_leak_upstream_message` |
 | API-TS-038 | 채팅 WebSocket 경로가 Bearer 보안, 101·403 응답, 연결 규칙과 함께 문서화된다 | `test_openapi.py::test_chat_websocket_path_is_documented` |
-| API-TS-039 | 채팅 실시간 이벤트 5종의 필드·필수·null 허용·고정 `type`·REST enum 참조가 문서화된다 | `test_openapi.py::test_chat_realtime_event_schemas_are_documented` |
+| API-TS-039 | 채팅 실시간 이벤트 5종의 필드·필수·null 허용·고정 `type`·REST enum 참조가 문서화된다 (`chat.room.updated`의 받는 사람 기준 `blockStatus` 포함) | `test_openapi.py::test_chat_realtime_event_schemas_are_documented` |
 | API-TS-040 | 채팅 실시간 이벤트는 `type`으로 구분되는 oneOf로 문서화된다 | `test_openapi.py::test_chat_realtime_event_union_is_discriminated_by_type` |
+| API-TS-041 | 채팅방 메뉴 API(고정·알림 끄기·신고·차단·관리자 채팅 신고)가 요약·성공 예시·에러 예시와 함께 문서화되고, 채팅방 응답에 `isPinned`·`isMuted`·`blockStatus`가 필수로 있다 | `test_openapi.py::test_chat_room_menu_endpoints_are_documented` |

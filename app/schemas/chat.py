@@ -7,6 +7,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.chat import ChatMessageType, ChatRole, ChatRoomStatus, ChatRoomStatusReason, SystemChatEvent
+from app.models.chat_report import ChatReportStatus
 from app.models.offer import OfferStatus
 from app.models.proposal import ProposalStatus
 from app.services.chat.blocking import BlockStatus
@@ -32,7 +33,14 @@ class ChatRoomDetailResponse(BaseModel):
     last_seq: int = Field(..., serialization_alias="lastSeq", description="마지막 채팅 순번")
     my_last_read_seq: int = Field(..., serialization_alias="myLastReadSeq")
     partner_last_read_seq: int = Field(..., serialization_alias="partnerLastReadSeq")
-    version: int = Field(..., description="채팅방 상태·읽음 위치가 바뀔 때마다 1 증가. 실시간 이벤트와 순서를 맞출 때 쓴다")
+    version: int = Field(..., description="채팅방 상태·읽음 위치·차단이 바뀔 때마다 1 증가. 실시간 이벤트와 순서를 맞출 때 쓴다")
+    is_pinned: bool = Field(..., serialization_alias="isPinned", description="내가 상단 고정했는지 (CHAT-REQ-032)")
+    is_muted: bool = Field(..., serialization_alias="isMuted", description="내가 알림을 껐는지. 꺼도 상대 일반 채팅 푸시만 막는다 (CHAT-REQ-033)")
+    block_status: BlockStatus = Field(
+        ...,
+        serialization_alias="blockStatus",
+        description="차단 여부. NONE, BLOCKED_BY_ME(내가 차단), BLOCKED_BY_PARTNER(상대가 차단). 둘 다 차단했으면 BLOCKED_BY_ME",
+    )
     created_at: datetime = Field(..., serialization_alias="createdAt")
 
     model_config = ConfigDict(populate_by_name=True)
@@ -114,7 +122,13 @@ class ChatRoomListItemResponse(BaseModel):
     status_reason: ChatRoomStatusReason | None = Field(None, serialization_alias="statusReason")
     proposal_status: ProposalStatus = Field(..., serialization_alias="proposalStatus")
     offer_status: OfferStatus = Field(..., serialization_alias="offerStatus")
-    block_status: BlockStatus = Field(..., serialization_alias="blockStatus", description="차단 여부. 차단 구현 전에는 항상 NONE")
+    block_status: BlockStatus = Field(
+        ...,
+        serialization_alias="blockStatus",
+        description="차단 여부. NONE, BLOCKED_BY_ME(내가 차단), BLOCKED_BY_PARTNER(상대가 차단). 둘 다 차단했으면 BLOCKED_BY_ME",
+    )
+    is_pinned: bool = Field(..., serialization_alias="isPinned", description="내가 상단 고정했는지. 고정한 채팅방이 목록 앞에 온다")
+    is_muted: bool = Field(..., serialization_alias="isMuted", description="내가 알림을 껐는지")
     created_at: datetime = Field(..., serialization_alias="createdAt")
 
     model_config = ConfigDict(populate_by_name=True)
@@ -123,6 +137,47 @@ class ChatRoomListItemResponse(BaseModel):
 class ChatRoomListResponse(BaseModel):
     content: list[ChatRoomListItemResponse]
     next_cursor: str | None = Field(None, serialization_alias="nextCursor", description="다음 페이지 커서. 마지막 페이지면 null")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class ChatRoomPreferenceResponse(BaseModel):
+    """채팅방 고정·알림 끄기 결과. 내 설정만 담는다 (CHAT-REQ-032·033)."""
+
+    room_id: int = Field(..., serialization_alias="roomId")
+    is_pinned: bool = Field(..., serialization_alias="isPinned")
+    is_muted: bool = Field(..., serialization_alias="isMuted")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class ChatReportCreateRequest(BaseModel):
+    """채팅방 신고. 사유 규칙은 게시글 신고와 같다: 사유 필수, requiresDetail 사유는 상세 사유 필수 (CHAT-REQ-034)."""
+
+    reason_question_id: int = Field(..., validation_alias="reasonQuestionId", ge=1)
+    detail_reason: str | None = Field(None, validation_alias="detailReason", max_length=500)
+
+    @field_validator("detail_reason")
+    @classmethod
+    def validate_detail_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must not be blank")
+        return stripped
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class ChatReportResponse(BaseModel):
+    id: int
+    room_id: int = Field(..., serialization_alias="roomId")
+    reason_question_id: int = Field(..., serialization_alias="reasonQuestionId")
+    reason_question_text: str = Field(..., serialization_alias="reasonQuestionText")
+    detail_reason: str | None = Field(None, serialization_alias="detailReason")
+    status: ChatReportStatus
+    created_at: datetime = Field(..., serialization_alias="createdAt")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -182,6 +237,26 @@ class AdminChatRoomResponse(BaseModel):
     orderer_last_read_seq: int = Field(..., serialization_alias="ordererLastReadSeq")
     runner_last_read_seq: int = Field(..., serialization_alias="runnerLastReadSeq")
     created_at: datetime = Field(..., serialization_alias="createdAt")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class AdminChatReportResponse(BaseModel):
+    """관리자 채팅 신고. roomId로 관리자 채팅 조회를 열어 대화를 확인한다."""
+
+    id: int
+    room_id: int = Field(..., serialization_alias="roomId")
+    proposal_id: int = Field(..., serialization_alias="proposalId")
+    reporter_id: str = Field(..., serialization_alias="reporterId")
+    reporter_name: str = Field(..., serialization_alias="reporterName", description="이름이 없으면 '탈퇴한 사용자'")
+    reported_user_id: str = Field(..., serialization_alias="reportedUserId", description="신고당한 사용자(채팅방 상대)")
+    reported_user_name: str = Field(..., serialization_alias="reportedUserName", description="이름이 없으면 '탈퇴한 사용자'")
+    reason_question_id: int = Field(..., serialization_alias="reasonQuestionId")
+    reason_question_text: str = Field(..., serialization_alias="reasonQuestionText")
+    detail_reason: str | None = Field(None, serialization_alias="detailReason")
+    status: ChatReportStatus
+    created_at: datetime = Field(..., serialization_alias="createdAt")
+    reviewed_at: datetime | None = Field(None, serialization_alias="reviewedAt")
 
     model_config = ConfigDict(populate_by_name=True)
 

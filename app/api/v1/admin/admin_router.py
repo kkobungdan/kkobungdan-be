@@ -116,13 +116,24 @@ def list_proposal_reports(
     "/proposal-reports/{report_id}/accept",
     response_model=ApiResponse[AdminProposalReportResponse],
     summary="게시글 신고 승인 (관리자 전용)",
+    description=(
+        "요청을 REPORTED로 내리고 대기 지원을 거절합니다. 대기 지원의 채팅방은 닫고 행님·꼬붕에게 "
+        "게시글 신고 승인 안내(시스템 채팅 PROPOSAL_REPORTED)를 남깁니다. 지원 이력이 없으면 행님에게 "
+        "proposal_reported 알림을 보냅니다. 이미 내려간 요청의 신고를 승인하면 신고 기록만 바뀝니다."
+    ),
     responses={
         200: success_response(PROPOSAL_REPORT_ACCEPTED_EXAMPLE),
         **error_responses(AppError.PROPOSAL_REPORT_NOT_FOUND, AppError.PROPOSAL_REPORT_NOT_REVIEWABLE, AppError.PROPOSAL_NOT_REPORTABLE),
     },
 )
-def accept_proposal_report(report_id: int, db: Session = Depends(get_db)) -> ApiResponse[AdminProposalReportResponse]:
-    return ApiResponse(success=True, data=ProposalReportService.accept(db, report_id), message="신고가 승인되었습니다.")
+def accept_proposal_report(
+    report_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AdminProposalReportResponse]:
+    report = ProposalReportService.accept(db, report_id)
+    _queue_created_notifications(background_tasks, db)
+    return ApiResponse(success=True, data=report, message="신고가 승인되었습니다.")
 
 
 @router.post(

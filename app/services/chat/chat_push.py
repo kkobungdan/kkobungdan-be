@@ -4,6 +4,7 @@
 
 - 받는 사람: 일반 채팅은 보낸 사람의 상대. 시스템 채팅은 `system_chat_delivery` 표에서 푸시 대상인 참여자.
 - 알림이 꺼졌거나(`alarm_enabled`) 토큰이 없거나 탈퇴한 사람은 보내지 않는다. 보낼 사람이 없으면 `SKIPPED`.
+- 받는 사람이 그 채팅방 알림을 껐으면 일반 채팅 푸시만 보내지 않는다. 시스템 채팅(임무 안내)은 보낸다(CHAT-REQ-033).
 - 제목은 기존 알림 제목(없으면 상대 이름), 내용은 받는 사람에게 보이는 채팅 문구, 배지는 채팅 안읽음 합계 + 알림 미읽음 수.
 - 같은 채팅방 푸시는 묶음 키 `chat-room-{id}`로 이전 푸시를 대체한다. 그래서 재시도로 같은 푸시가 한 번 더
   나가도 사용자에게는 하나로 보인다(멱등).
@@ -110,6 +111,8 @@ class ChatPushConsumer:
         partner_id = room.runner_id if role == ChatRole.ORDERER else room.orderer_id
         recipient = db.get(User, recipient_id)
         if recipient is None or recipient.deleted or recipient.alarm_enabled is not True:
+            return None
+        if message.type == ChatMessageType.USER and room.is_muted_by(role):
             return None
         token = db.query(UserFCMToken).filter(UserFCMToken.user_id == recipient_id).first()
         if token is None:

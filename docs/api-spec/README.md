@@ -345,6 +345,9 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | lastSeq | number | 마지막 채팅 순번 |
 | myLastReadSeq | number | 내가 마지막으로 읽은 채팅 순번 |
 | partnerLastReadSeq | number | 상대가 마지막으로 읽은 채팅 순번 |
+| isPinned | boolean | 내가 이 채팅방을 상단 고정했는지 (CHAT-REQ-032) |
+| isMuted | boolean | 내가 이 채팅방의 알림을 껐는지 (CHAT-REQ-033) |
+| blockStatus | string | `NONE`, `BLOCKED_BY_ME`, `BLOCKED_BY_PARTNER`. 둘 다 차단했으면 `BLOCKED_BY_ME` |
 | createdAt | string | 생성 시각 |
 
 ### ChatRoomListResponse
@@ -372,7 +375,9 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | statusReason | string, null | 상태 이유 |
 | proposalStatus | string | 요청 상태 |
 | offerStatus | string | 지원 상태 |
-| blockStatus | string | `NONE`, `BLOCKED_BY_ME`, `BLOCKED_BY_PARTNER`. 차단 구현 전에는 항상 `NONE` |
+| blockStatus | string | `NONE`, `BLOCKED_BY_ME`, `BLOCKED_BY_PARTNER`. 둘 다 차단했으면 `BLOCKED_BY_ME` |
+| isPinned | boolean | 내가 이 채팅방을 상단 고정했는지 |
+| isMuted | boolean | 내가 이 채팅방의 알림을 껐는지 |
 | createdAt | string | 채팅방 생성 시각 |
 
 ### ChatLastMessageResponse
@@ -405,6 +410,54 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | content | string | 내용. 시스템 채팅은 보는 사람(행님/꼬붕)에 맞는 문구 |
 | systemEvent | string, null | 시스템 채팅 사건 코드 (예: `OFFER_CREATED`) |
 | createdAt | string | 전송 시각 |
+
+### ChatRoomPreferenceResponse
+
+채팅방 고정·알림 끄기 API의 응답이다. 내 설정만 담는다.
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| roomId | number | 채팅방 ID |
+| isPinned | boolean | 내 상단 고정 여부 |
+| isMuted | boolean | 내 알림 끄기 여부 |
+
+### ChatReportResponse
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| id | number | 신고 ID |
+| roomId | number | 신고한 채팅방 ID |
+| reasonQuestionId | number | 선택한 신고 사유 ID |
+| reasonQuestionText | string | 선택한 신고 사유 문구 |
+| detailReason | string, null | 상세 사유 |
+| status | string | `PENDING`, `ACCEPTED`, `REJECTED` |
+| createdAt | string | 신고 접수 시각 |
+
+### AdminChatReportResponse
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| id | number | 신고 ID |
+| roomId | number | 신고한 채팅방 ID. 관리자 채팅 조회에 쓴다 |
+| proposalId | number | 채팅방의 요청 ID |
+| reporterId | string | 신고한 사용자 ID |
+| reporterName | string | 신고한 사용자 이름. 이름이 없으면 `"탈퇴한 사용자"` |
+| reportedUserId | string | 신고당한 사용자(채팅방 상대) ID |
+| reportedUserName | string | 신고당한 사용자 이름. 이름이 없으면 `"탈퇴한 사용자"` |
+| reasonQuestionId | number | 선택한 신고 사유 ID |
+| reasonQuestionText | string | 선택한 신고 사유 문구 |
+| detailReason | string, null | 상세 사유 |
+| status | string | `PENDING`, `ACCEPTED`, `REJECTED` |
+| createdAt | string | 신고 접수 시각 |
+| reviewedAt | string, null | 관리자 처리 시각 |
+
+### BlockedUserResponse
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| userId | string | 차단한 사용자 ID |
+| name | string | 이름. 탈퇴했으면 `"탈퇴한 사용자"` |
+| blockedAt | string | 처음 차단한 시각 |
 
 ### OutboxDeliveryResponse
 
@@ -557,6 +610,11 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | 사용자 프로필 조회 | `GET` | `/v1/user/detail` | 필요 | `200 OK` | `UserDetailResponse` |
 | 회원 탈퇴 사유 조회 | `GET` | `/v1/user/withdrawal-reasons` | 필요 | `200 OK` | `UserWithdrawalReasonQuestionResponse[]` |
 | 회원 탈퇴 | `DELETE` | `/v1/user` | 필요 | `200 OK` | `UserWithdrawalResponse` |
+| 사용자 차단 | `POST` | `/v1/user/{userId}/block` | 필요 | `200 OK` | `BlockedUserResponse` |
+| 사용자 차단 해제 | `DELETE` | `/v1/user/{userId}/block` | 필요 | `204 No Content` | 없음 |
+| 차단 목록 조회 | `GET` | `/v1/user/blocks` | 필요 | `200 OK` | `BlockedUserResponse[]` (최근 차단 순) |
+
+차단은 사용자 단위다 ([`user-block.md`](../product-specs/user-block.md)). 이미 차단했어도 `200`이고 처음 차단 시각을 유지한다. 해제는 차단이 없거나 없는 사용자여도 `204`다. 자기 자신은 `400 SELF_BLOCK_NOT_ALLOWED`, 없거나 탈퇴한 사용자 차단은 `404 BLOCK_TARGET_NOT_FOUND`다. 한쪽이라도 차단하면 두 사람 사이의 채팅 전송(`409 CHAT_ROOM_NOT_SENDABLE`), 새 지원(`403 OFFER_BLOCKED`), 대기 지원 매칭(`403 OFFER_MATCH_BLOCKED`)이 거부된다. 채팅방·요청·지원 목록에서는 숨기지 않는다.
 
 회원 탈퇴는 `UserWithdrawalRequest`로 사유를 필수로 받아 탈퇴 사유 이력을 저장하고, 개인정보를 즉시 삭제하며, 거래 활동은 작성자를 `탈퇴한 사용자`로 익명화해 유지한다. 탈퇴 시 자동 취소하는 대상은 대기 중인 지원(Offer `WAITING`)뿐이며, 요청(Proposal)은 자동 취소하지 않는다. 입금 확인 대기(`HOLDING`) 요청을 포함해 종결되지 않은 요청·지원, 미처리 환불 또는 수행비 지급이 있으면 사유별 `409 USER_WITHDRAWAL_BLOCKED_*` 코드를 반환한다. 요청이 취소(`CANCELLED`)되었더라도 입금 대조 대기(Refund `REVIEW`)나 환불 대기(`PENDING`)가 남아 있으면 탈퇴할 수 없다. 자세한 규칙은 [`../domains/user-auth/withdrawal-policy.md`](../domains/user-auth/withdrawal-policy.md)를 따른다.
 
@@ -617,13 +675,22 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | 읽음 처리 | `POST` | `/v1/chat-room/{roomId}/read` | 필요. 채팅방 참여자만 가능 | `200 OK` | `ChatReadResponse` (`roomId`, `lastReadSeq`, `unreadCount`) |
 | 안읽음 수 조회 | `GET` | `/v1/chat-room/unread-count` | 필요 | `200 OK` | `ChatUnreadSummaryResponse` (`totalUnreadCount`, `rooms[{roomId, unreadCount}]`) |
 | 전체 읽음 | `POST` | `/v1/chat-room/read-all` | 필요 | `200 OK` | `ChatReadAllResponse` (`totalUnreadCount`) |
+| 채팅방 상단 고정 | `PUT` | `/v1/chat-room/{roomId}/pin` | 필요. 채팅방 참여자만 가능 | `200 OK` | `ChatRoomPreferenceResponse` |
+| 채팅방 고정 해제 | `DELETE` | `/v1/chat-room/{roomId}/pin` | 필요. 채팅방 참여자만 가능 | `200 OK` | `ChatRoomPreferenceResponse` |
+| 채팅방 알림 끄기 | `PUT` | `/v1/chat-room/{roomId}/mute` | 필요. 채팅방 참여자만 가능 | `200 OK` | `ChatRoomPreferenceResponse` |
+| 채팅방 알림 켜기 | `DELETE` | `/v1/chat-room/{roomId}/mute` | 필요. 채팅방 참여자만 가능 | `200 OK` | `ChatRoomPreferenceResponse` |
+| 채팅 신고 사유 조회 | `GET` | `/v1/chat-report-reasons` | 필요 | `200 OK` | `ProposalReportReasonQuestionResponse[]` (게시글 신고 사유와 같은 목록) |
+| 채팅방 신고 | `POST` | `/v1/chat-room/{roomId}/reports` | 필요. 채팅방 참여자만 가능 | `201 Created` | `ChatReportResponse` |
 
 - 채팅방은 지원 제출(`POST /v1/offer`) 때 함께 생성된다.
-- 채팅 목록: 행님·꼬붕 역할과 관계없이 참여한 모든 채팅방. 마지막 채팅이 최신인 순서(채팅이 없으면 생성 시각). 다음 페이지는 `nextCursor`를 `cursor`로 넘긴다. 목록 조회는 읽음 처리하지 않는다.
+- 채팅 목록: 행님·꼬붕 역할과 관계없이 참여한 모든 채팅방. 내가 고정한 채팅방이 먼저이고, 그 안과 나머지는 각각 마지막 채팅이 최신인 순서(채팅이 없으면 생성 시각). 다음 페이지는 `nextCursor`를 `cursor`로 넘긴다. 목록 조회는 읽음 처리하지 않는다.
 - 채팅 조회: 기본은 최근 30개, `beforeSeq`는 그보다 앞선 30개, `afterSeq`는 그 뒤의 채팅(최대 100개, 재연결 후 복구). 둘은 함께 쓸 수 없다.
 - 읽음: 읽음 위치는 뒤로만 움직인다. 이미 읽은 위치와 같거나 앞선 `seq`도 성공으로 응답하고 위치를 유지한다. 채팅방에 없는 `seq`는 `400 CHAT_READ_SEQ_INVALID`. 채팅방 상태·차단과 관계없이 읽을 수 있다.
 - 안읽음 수: 내 읽음 위치 뒤의 상대 일반 채팅 + 나에게 보이는 시스템 채팅(행님 기준 매칭 미선정 안내 제외). 안읽음이 있는 채팅방만 담고, 종료·차단 채팅방도 합계에 포함한다.
 - 전체 읽음: 역할과 관계없이 내 모든 채팅방을 요청 시점의 마지막 채팅까지 읽는다. 그 사이 더 읽은 채팅방은 그대로 두고 상대방 읽음 위치는 바꾸지 않는다.
+- 고정·알림 끄기: 나에게만 적용되고 같은 요청을 반복해도 성공이다. 채팅방 상태·차단과 관계없이 바꿀 수 있고 채팅방 `version`은 오르지 않는다. 실시간 이벤트는 없다. 알림을 끄면 상대의 일반 채팅 푸시만 보내지 않고, 시스템 채팅 푸시·안읽음 수·배지·실시간 이벤트는 그대로다 (CHAT-REQ-032·033).
+- 신고: 본문 `{reasonQuestionId, detailReason}`. 사유 규칙은 게시글 신고와 같다(`requiresDetail` 사유는 상세 사유 필수, 상세 사유는 공백 불가·500자 이하, 어기면 `400 VALIDATION_ERROR`). 같은 채팅방에 내 처리 대기 신고가 있으면 `409 DUPLICATE_CHAT_REPORT`. 신고해도 채팅방은 그대로다 (CHAT-REQ-034).
+- 차단 여부 `blockStatus`는 목록·상세·`chat.room.updated`에 담는다. 차단·해제하면 두 사람 사이의 모든 채팅방에 `chat.room.updated`가 양쪽으로 간다.
 - 채팅방 상세의 `partnerLastReadSeq`로 내 채팅의 안읽음 표시(`1`)를 그린다. `version`은 채팅방 상태·읽음 위치가 바뀔 때마다 1 오른다.
 - 실시간: `GET /v1/chat/ws`(WebSocket, 받기 전용). `Authorization: Bearer <access token>`으로 인증한다. 토큰이 없거나 만료·잘못되면 연결을 받지 않으며, 앱에는 핸드셰이크 실패(HTTP 403)로 보인다. 연결 중 토큰 만료 시각이 되면 서버가 close code `4401`로 닫는다. 앱은 HTTP 403과 `4401` 모두 토큰을 갱신해 다시 연결하고 놓친 것을 REST(`afterSeq` 조회, 목록, 상세)로 복구한다. 이벤트는 JSON이고 `type`으로 구분한다: `chat.message.created`, `chat.room.updated`, `chat.read.updated`, `chat.unread.updated`, `ping`(30초마다). 이벤트 스키마와 연결 규칙(close code `4401`·`1012`, 기기마다 연결 1개)은 OpenAPI의 `GET /v1/chat/ws`와 `ChatRealtimeEvent`에 있다. 형식은 [`chat-architecture.md` 실시간](../design-docs/chat-architecture.md#실시간-chat-req-015017028)을 따른다.
 
@@ -637,6 +704,18 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | 채팅 조회 | `GET` | `/v1/admin/chat-room/{roomId}/messages?beforeSeq=&afterSeq=` | 관리자 | `200 OK` | `AdminChatMessageListResponse` |
 
 - 채팅 조회 페이지 규칙은 참여자 조회와 같다. 일반 채팅은 `senderRole`(`ORDERER`·`RUNNER`), 시스템 채팅은 행님 문구(`content`)와 꼬붕 문구(`runnerContent`)를 함께 담는다.
+
+### Admin Chat Report API
+
+채팅 신고 처리다 (CHAT-REQ-034). 승인·반려는 신고 기록만 바꾸고 채팅방·요청·지원·차단은 바꾸지 않는다.
+
+| 기능 | Method | Path | 인증 | 성공 상태 | 응답 data |
+|------|--------|------|------|-----------|-----------|
+| 채팅 신고 목록 조회 | `GET` | `/v1/admin/chat-reports?status=&page=&size=` | 관리자 | `200 OK` | `PageResponse<AdminChatReportResponse>` (오래된 접수 순) |
+| 채팅 신고 승인 | `POST` | `/v1/admin/chat-reports/{reportId}/accept` | 관리자 | `200 OK` | `AdminChatReportResponse` |
+| 채팅 신고 반려 | `POST` | `/v1/admin/chat-reports/{reportId}/reject` | 관리자 | `200 OK` | `AdminChatReportResponse` |
+
+- 없는 신고는 `404 CHAT_REPORT_NOT_FOUND`, 이미 처리한 신고는 `409 CHAT_REPORT_NOT_REVIEWABLE`.
 
 ### Admin Outbox API
 

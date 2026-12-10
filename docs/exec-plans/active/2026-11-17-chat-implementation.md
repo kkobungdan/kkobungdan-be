@@ -18,7 +18,7 @@
 
 ## 4단계 구현 묶음
 
-각 묶음은 Red 커밋(`test:`, 시나리오 테스트 추가) → Green 커밋(`feat:`/`fix:`) → 필요하면 Refactor 커밋으로 진행한다. 묶음이 끝날 때마다 `scripts/verify.sh`가 통과해야 한다. 차단 관련 시나리오(**차단 후**)는 테스트를 쓰고 `skip(reason="사용자 차단 구현 후 활성화")`으로 둔다.
+각 묶음은 Red 커밋(`test:`, 시나리오 테스트 추가) → Green 커밋(`feat:`/`fix:`) → 필요하면 Refactor 커밋으로 진행한다. 묶음이 끝날 때마다 `scripts/verify.sh`가 통과해야 한다. 차단 관련 시나리오(**차단 후**)는 테스트를 쓰고 `skip(reason="사용자 차단 구현 후 활성화")`으로 둔다. 2026-12-10 [채팅방 메뉴](./2026-12-10-chat-room-menu.md)에서 차단을 구현하며 모두 활성화했다.
 
 | 순서 | 묶음 | 요구사항 | 시나리오 (CHAT-TS-) | 주요 변경 |
 |------|------|----------|---------------------|-----------|
@@ -36,7 +36,7 @@
 
 - [x] 4-1 채팅방 생성·첫 인사·접근 권한 (2026-11-17): `chat_rooms`·`chat_messages`(0035), `OfferCreate.greeting`, `ChatLifecycle.on_offer_created`, `GET /v1/chat-room/{id}`, `GET /v1/chat-room/{id}/messages`, `CHAT_ROOM_NOT_FOUND`. 지원 테스트 요청 본문에 첫 인사 추가
 - [x] 4-2 Transactional Outbox (2026-11-17): `outbox_events`·`event_deliveries`(0036), 기록·발행(`SKIP LOCKED`, 발행 재시도)·전달 처리(임대·재시도·SKIPPED·DEAD)·지연/DEAD 알림·관리자 재처리 API·정리 배치, 앱 스케줄러 등록(`OUTBOX_WORKER_ENABLED`, 테스트는 끔). 아직 등록된 전달 대상은 없다(채팅 전달 대상은 4-6·4-7)
-- [x] 4-3 채팅 전송·조회·목록 (2026-11-17): `POST /v1/chat-room/{id}/messages`(전송 ID 중복 방지, 채팅방 행 잠금 순번, 보낸 사람 읽음 위치, `chat.message.created` 기록), `GET …/messages`의 `beforeSeq`·`afterSeq`, `GET /v1/chat-room`(커서 페이지, 안읽음 수, 차단 여부 `NONE`), 시스템 채팅 사건 14종과 문구 표(4-4에서 사용), 지원 등록 안내·첫 인사도 이벤트 기록, `CHAT_MESSAGE_ID_CONFLICT`·`CHAT_ROOM_NOT_SENDABLE`
+- [x] 4-3 채팅 전송·조회·목록 (2026-11-17): `POST /v1/chat-room/{id}/messages`(전송 ID 중복 방지, 채팅방 행 잠금 순번, 보낸 사람 읽음 위치, `chat.message.created` 기록), `GET …/messages`의 `beforeSeq`·`afterSeq`, `GET /v1/chat-room`(커서 페이지, 안읽음 수, 차단 여부 `NONE` 고정, 2026-12-10 차단 구현으로 실제 값), 시스템 채팅 사건 14종과 문구 표(4-4에서 사용), 지원 등록 안내·첫 인사도 이벤트 기록, `CHAT_MESSAGE_ID_CONFLICT`·`CHAT_ROOM_NOT_SENDABLE`
 - [x] 4-4 채팅방 상태와 시스템 채팅 (2026-11-17): `room_status.next_room_state`(상태 전이 표, `CLOSED` 불변), `system_chat_delivery`(안읽음·푸시 대상, 분쟁 접수는 접수한 쪽만 푸시), `ChatLifecycle`에 매칭·지원 취소·요청 취소·관리자 취소·신고 승인·임무 완료·분쟁 접수/판정·수행비 입금·환불 완료 추가(채팅방 행 잠금, `system_event_key`로 사건당 1건), 설계 문서 호출 지점 표의 서비스 11곳에 같은 트랜잭션으로 연결. 채팅방이 없는 기존 지원은 건너뛴다(백필은 4-9)
 - [x] 4-5 읽음과 안읽음 (2026-11-17): `POST /v1/chat-room/{id}/read`(조건부 UPDATE로 뒤로만, 바뀔 때만 `version` 증가, 없는 순번 `CHAT_READ_SEQ_INVALID`), `GET /v1/chat-room/unread-count`(채팅방별·합계, 닫힌 방 포함), `POST /v1/chat-room/read-all`(요청 시점 위치까지, 더 읽은 방 유지), 상세 응답에 `version`. `chat.read.updated` 기록은 실시간과 함께 4-7에서
 - [x] 4-6 채팅 푸시 (2026-11-17): `chat.push` 전달 대상(`ChatPushConsumer`, 5초·30초·1분·2분·4분 5회, 유효 10분), 받는 사람은 일반 채팅의 상대·시스템 채팅 표의 푸시 대상(알림 꺼짐·토큰 없음·탈퇴 제외, 없으면 `SKIPPED`), 묶음 키 `chat-room-{id}`, 배지 = 채팅 안읽음 합계 + 알림 미읽음(`notification/badge.py`, 기존 알림 푸시도 같은 값), 앱 시작 때 등록. Outbox 처리 작업이 같은 대상의 연속 이벤트를 다음 주기로 미루지 않도록 전달 처리를 반복하게 변경(OUTBOX-TS-023)
@@ -58,7 +58,7 @@
 ## 검증 방법
 
 - 묶음마다 `scripts/verify.sh`(static, unit, integration) 통과. CI에서는 PR이 Draft라 정적·단위만 돌므로, 통합 테스트는 로컬 MySQL(`docker-compose.test.yml`)이나 Ready 전환 후 CI로 확인한다.
-- 마지막에 채팅 시나리오 문서 상태에서 `구현 전`을 지워 시나리오 연결 검사를 강제한다(차단 후 시나리오는 skip 테스트로 연결).
+- 마지막에 채팅 시나리오 문서 상태에서 `구현 전`을 지워 시나리오 연결 검사를 강제한다(차단 후 시나리오는 skip 테스트로 연결했고, 2026-12-10 차단 구현으로 모두 활성화).
 - staging 머지 후 실제 앱에서 채팅 전송·실시간 수신·푸시를 확인한다.
 
 ## 배포 시 확인

@@ -240,3 +240,145 @@ def test_cancel_after_concurrent_application_uses_current_offer_history(journey,
     db.rollback()  # 별도 세션의 커밋을 새 snapshot으로 검증한다.
     assert journey.events(runner)[-1] == ("OFFER_CANCELLED" if offer_cancelled else "PROPOSAL_CANCELLED")
     assert db.query(Notification).count() == 0
+
+
+# ------------------------------------------------------------------ 채팅 신고 알림 (NOTI-REQ-002)
+
+RECEIVED = ("chat_report_received", "신고 접수 완료", "신고가 접수되었어요. 검토 후 결과를 알려드릴게요.")
+ACCEPTED = ("chat_report_accepted", "신고 처리 완료", "운영 정책 위반이 확인되어 필요한 조치를 진행했어요.")
+REJECTED = ("chat_report_rejected", "신고 검토 완료", "신고 내용을 검토했으나 운영 정책 위반이 확인되지 않았어요.")
+WARNING = ("chat_report_warning", "채팅 이용 경고", "운영 정책에 위반되는 채팅이 확인되었어요. 반복될 경우 서비스 이용이 제한될 수 있어요.")
+
+
+def _capture_flushed(monkeypatch) -> list[int]:
+    """신고·처리 라우터가 커밋 후 발송 대상으로 넘긴 알림 ID를 모은다."""
+    queued: list[int] = []
+
+    class Worker:
+        def flush_pending(self, factory, ids):
+            queued.extend(ids)
+
+    for module in ("chat.chat_router", "admin.admin_chat_router"):
+        monkeypatch.setattr(f"app.api.v1.{module}.get_notification_worker", lambda: Worker(), raising=False)
+    return queued
+
+
+def _report_notices(db) -> list[Notification]:
+    db.rollback()
+    return (
+        db.query(Notification)
+        .filter(Notification.notification_type.like("chat_report_%"))
+        .order_by(Notification.id)
+        .all()
+    )
+
+
+def _summary(notice: Notification) -> tuple:
+    return (notice.user_id, (notice.notification_type, notice.title, notice.body))
+
+
+@pytest.mark.scenario("NOTI-TS-033")
+@pytest.mark.parametrize("alarm", [True, False])
+def test_chat_report_received_notification(client, db, factory, sample_user, monkeypatch, alarm):
+    from tests.test_chat_integration import report, runner_with_account, seed_report_reasons, setup_room
+
+    runner = runner_with_account(factory, "01079100001", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+    reasons = seed_report_reasons(db)
+    runner.alarm_enabled = alarm
+    db.commit()
+    queued = _capture_flushed(monkeypatch)
+
+    response = report(client, factory, room.id, runner, reasons["spam"])
+    assert response.status_code == 201, response.json()
+    duplicate = report(client, factory, room.id, runner, reasons["abuse"])
+    assert duplicate.status_code == 409
+
+    [notice] = _report_notices(db)  # 신고당한 사람에게는 접수를 알리지 않고, 거부된 신고는 알림이 없다
+    assert _summary(notice) == (runner.id, RECEIVED)
+    assert (notice.related_entity_type, notice.related_entity_id, notice.data) == (
+        "chat_report", response.json()["data"]["id"], None
+    )
+    assert notice.status == ("pending" if alarm else "skipped")
+    assert queued == ([notice.id] if alarm else [])
+
+
+@pytest.mark.scenario("NOTI-TS-034")
+def test_chat_report_review_notifications(client, db, factory, sample_user, admin_headers, monkeypatch):
+    from tests.test_chat_integration import report, runner_with_account, seed_report_reasons, setup_room
+
+    runner = runner_with_account(factory, "01079100002", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+    reasons = seed_report_reasons(db)
+    runner.alarm_enabled = sample_user.alarm_enabled = True
+    db.commit()
+    by_runner = report(client, factory, room.id, runner, reasons["abuse"]).json()["data"]["id"]
+    by_orderer = report(client, factory, room.id, sample_user, reasons["spam"]).json()["data"]["id"]
+    received = len(_report_notices(db))
+    queued = _capture_flushed(monkeypatch)
+
+    assert client.post(f"/v1/admin/chat-reports/{by_runner}/accept", headers=admin_headers).status_code == 200
+    assert client.post(f"/v1/admin/chat-reports/{by_orderer}/reject", headers=admin_headers).status_code == 200
+    assert client.post(f"/v1/admin/chat-reports/{by_runner}/reject", headers=admin_headers).status_code == 409
+
+    reviewed = _report_notices(db)[received:]
+    assert [_summary(notice) for notice in reviewed] == [
+        (runner.id, ACCEPTED),
+        (sample_user.id, WARNING),  # 신고당한 사람은 승인 때만 경고를 받는다
+        (sample_user.id, REJECTED),
+    ]
+    assert [(n.related_entity_type, n.related_entity_id) for n in reviewed] == [
+        ("chat_report", by_runner),
+        ("chat_report", by_runner),
+        ("chat_report", by_orderer),
+    ]
+    assert all(notice.data is None for notice in reviewed)  # 채팅방·요청 ID로 신고자를 알 수 없게 한다
+    assert queued == [notice.id for notice in reviewed]
+
+
+# ------------------------------------------------------------------ 게시글 신고 승인 안내 (NOTI-REQ-001)
+
+
+@pytest.mark.scenario("NOTI-TS-035")
+@pytest.mark.parametrize("alarm", [True, False])
+def test_before_offer_report_accepted_notification(journey, db, monkeypatch, alarm):
+    from app.models.proposal_report import ProposalReport, ProposalReportStatus
+
+    journey.orderer.alarm_enabled = alarm
+    db.commit()
+    queued = []
+
+    class Worker:
+        def flush_pending(self, factory, ids):
+            queued.extend(ids)
+
+    monkeypatch.setattr("app.api.v1.admin.admin_router.get_notification_worker", lambda: Worker())
+
+    journey.report_and_accept()
+
+    db.rollback()
+    notice = db.query(Notification).filter(Notification.notification_type == "proposal_reported").one()
+    assert notice.user_id == journey.orderer.id
+    assert (notice.title, notice.body) == ("요청이 내려갔어요.", "운영 정책에 따라 요청이 내려갔어요.")
+    assert json.loads(notice.data) == {"proposal_id": journey.proposal.id}
+    assert (notice.related_entity_type, notice.related_entity_id) == ("proposal", journey.proposal.id)
+    assert notice.status == ("pending" if alarm else "skipped")
+    assert queued == ([notice.id] if alarm else [])
+    assert db.query(ChatMessage).count() == 0
+
+    # 이미 내려간 요청의 다른 신고를 승인해도 다시 알리지 않는다.
+    first = db.query(ProposalReport).one()
+    other = journey.factory.user("01079100003", name="다른 신고자")
+    second = ProposalReport(
+        proposal_id=journey.proposal.id,
+        reporter_id=other.id,
+        reason_question_id=first.reason_question_id,
+        status=ProposalReportStatus.PENDING,
+    )
+    db.add(second)
+    db.commit()
+    response = journey.client.post(f"/v1/admin/proposal-reports/{second.id}/accept", headers=journey.admin_headers)
+    assert response.status_code == 200, response.json()
+    db.rollback()
+    assert db.query(Notification).filter(Notification.notification_type == "proposal_reported").count() == 1
+

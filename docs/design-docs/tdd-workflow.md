@@ -78,7 +78,7 @@ def test_create_offer_creates_active_chat_room(client, db, factory):
 
 ### 보류 테스트
 
-다른 작업이 끝나야 활성화할 수 있는 시나리오(예: 차단 구현 뒤에 확인할 채팅 시나리오)는 테스트를 쓰고 `skip`으로 둔다. 이유에 조건을 적는다.
+다른 작업이 끝나야 활성화할 수 있는 시나리오(예: 차단 구현 뒤에 확인할 채팅 시나리오. 2026-12-10 차단 구현으로 활성화했다)는 테스트를 쓰고 `skip`으로 둔다. 이유에 조건을 적는다.
 
 ```python
 @pytest.mark.scenario("CHAT-TS-029")
