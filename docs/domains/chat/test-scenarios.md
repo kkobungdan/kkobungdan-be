@@ -146,3 +146,4 @@
 | CHAT-TS-131 | CHAT-REQ-036 | Given 행님이 꼬붕을 차단한 경우와 꼬붕이 행님을 차단한 경우 / When 꼬붕이 행님의 요청에 지원 / Then 둘 다 같은 문구의 `403 OFFER_BLOCKED`이고 지원·채팅방·채팅이 남지 않는다 | integration | `api` |
 | CHAT-TS-132 | CHAT-REQ-036 | Given 꼬붕이 지원한 뒤 한쪽이 상대를 차단 / When 행님이 그 지원을 매칭 / Then `403 OFFER_MATCH_BLOCKED`이고 요청·지원·채팅방 상태가 바뀌지 않으며, 해제하면 매칭된다 | integration | `api` |
 | CHAT-TS-133 | CHAT-REQ-035, CHAT-REQ-009 | Given 한쪽이 차단한 `ACTIVE` 채팅방 / When 차단을 해제한 뒤 양쪽이 전송 / Then 둘 다 저장된다 | integration | `api` |
+| CHAT-TS-134 | CHAT-REQ-034 | Given 요청 2개의 채팅방에서 들어온 신고 3건(하나는 처리됨) / When 관리자가 `proposalId`로, `proposalId`와 `status`로, `keyword`(상세 사유 일부, 신고 ID)로 목록을 조회 / Then 각각 그 요청의 신고만, 그중 그 상태만, 검색어에 맞는 신고만 오래된 접수 순으로 오고 `totalElements`도 같다 | integration | `api` |

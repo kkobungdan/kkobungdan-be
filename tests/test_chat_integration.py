@@ -2983,6 +2983,38 @@ def test_admin_lists_and_handles_chat_reports_without_touching_the_room(client, 
     assert room_detail(client, factory, room.id, runner)["status"] == "ACTIVE"
 
 
+@pytest.mark.scenario("CHAT-TS-134")
+def test_admin_filters_chat_reports_by_proposal_and_keyword(client, db, factory, sample_user, admin_headers):
+    first_runner = runner_with_account(factory, "01078000901", "꼬붕 하나")
+    second_runner = runner_with_account(factory, "01078000902", "꼬붕 둘")
+    from app.services.chat.chat_lifecycle import ChatLifecycle
+
+    target_room = setup_room(db, factory, sample_user, first_runner, title="대상 요청")
+    target = db.get(Proposal, target_room.proposal_id)
+    second_room = ChatLifecycle.on_offer_created(db, factory.offer(target.id, second_runner.id), target, GREETING)
+    db.commit()
+    other_room = setup_room(db, factory, sample_user, first_runner, title="다른 요청")
+    reasons = seed_report_reasons(db)
+    handled = report(client, factory, target_room.id, first_runner, reasons["spam"]).json()["data"]
+    pending = report(client, factory, second_room.id, second_runner, reasons["other"], "밤늦게 계속 연락해요").json()["data"]
+    elsewhere = report(client, factory, other_room.id, first_runner, reasons["abuse"]).json()["data"]
+    assert client.post(f"/v1/admin/chat-reports/{handled['id']}/reject", headers=admin_headers).status_code == 200
+
+    def listed(**params) -> tuple[list[int], int]:
+        response = client.get("/v1/admin/chat-reports", params=params, headers=admin_headers)
+        assert response.status_code == 200, response.json()
+        data = response.json()["data"]
+        return [item["id"] for item in data["content"]], data["totalElements"]
+
+    assert listed(proposalId=target_room.proposal_id) == ([handled["id"], pending["id"]], 2)
+    assert listed(proposalId=target_room.proposal_id, status="PENDING") == ([pending["id"]], 1)
+    assert listed(proposalId=other_room.proposal_id) == ([elsewhere["id"]], 1)
+    assert listed(proposalId=999999) == ([], 0)
+    assert listed(keyword="늦게") == ([pending["id"]], 1)
+    assert listed(keyword=str(elsewhere["id"]), proposalId=other_room.proposal_id) == ([elsewhere["id"]], 1)
+    assert listed(keyword="욕설") == ([elsewhere["id"]], 1)
+
+
 # ------------------------------------------------------------------ 차단 (CHAT-REQ-035·036)
 
 

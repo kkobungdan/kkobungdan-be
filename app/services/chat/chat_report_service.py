@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, api_error
@@ -99,11 +100,32 @@ class ChatReportService:
 
     @staticmethod
     def list_reports(
-        db: Session, report_status: ChatReportStatus | None, page: int, size: int
+        db: Session,
+        report_status: ChatReportStatus | None,
+        page: int,
+        size: int,
+        proposal_id: int | None = None,
+        keyword: str | None = None,
     ) -> PageResponse[AdminChatReportResponse]:
-        query = db.query(ChatReport)
+        """관리자 신고 목록. 요청 ID는 채팅방에 있어 채팅방을 붙여 거른다. 검색 기준은 게시글 신고 목록과 같다."""
+        query = db.query(ChatReport).join(ChatRoom, ChatReport.room_id == ChatRoom.id)
         if report_status is not None:
             query = query.filter(ChatReport.status == report_status)
+        if proposal_id is not None:
+            query = query.filter(ChatRoom.proposal_id == proposal_id)
+        if keyword:
+            query = query.outerjoin(
+                ProposalReportReasonQuestion, ChatReport.reason_question_id == ProposalReportReasonQuestion.id
+            )
+            conditions = [
+                ChatReport.reporter_id.like(f"%{keyword}%"),
+                ChatReport.detail_reason.like(f"%{keyword}%"),
+                ProposalReportReasonQuestion.question_text.like(f"%{keyword}%"),
+            ]
+            if keyword.isdecimal():
+                conditions.append(ChatReport.id == int(keyword))
+                conditions.append(ChatRoom.proposal_id == int(keyword))
+            query = query.filter(or_(*conditions))
         total = query.count()
         reports = query.order_by(ChatReport.created_at.asc(), ChatReport.id.asc()).offset(page * size).limit(size).all()
         return PageResponse.of(

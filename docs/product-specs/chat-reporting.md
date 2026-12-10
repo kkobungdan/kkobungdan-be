@@ -48,7 +48,7 @@
   - 없거나 비활성인 사유, `requiresDetail` 사유의 상세 사유 누락, 공백뿐이거나 500자를 넘는 상세 사유는 `400 VALIDATION_ERROR`다.
   - 같은 사람이 같은 채팅방에 처리 대기(`PENDING`) 신고가 있는데 다시 신고하면 `409 DUPLICATE_CHAT_REPORT`다. 동시에 두 번 보내도 하나만 접수된다.
   - 신고해도 채팅방 상태, 차단, 채팅 전송 여부는 바뀌지 않는다. 시스템 채팅은 만들지 않고, 신고한 사람에게 접수 알림만 보낸다([NOTI-REQ-002](./notification-policy.md#noti-req-002--채팅-신고-알림)).
-  - 관리자는 `GET /v1/admin/chat-reports`로 신고 목록(상태 필터, 페이지)을 보고, `POST /v1/admin/chat-reports/{reportId}/accept`·`/reject`로 처리한다. 처리하면 NOTI-REQ-002의 결과 알림을 보낸다. 처리 대기가 아닌 신고는 `409 CHAT_REPORT_NOT_REVIEWABLE`, 없는 신고는 `404 CHAT_REPORT_NOT_FOUND`다.
+  - 관리자는 `GET /v1/admin/chat-reports`로 신고 목록(상태·요청(`proposalId`)·검색어(`keyword`) 필터, 페이지)을 보고, `POST /v1/admin/chat-reports/{reportId}/accept`·`/reject`로 처리한다. 처리하면 NOTI-REQ-002의 결과 알림을 보낸다. 처리 대기가 아닌 신고는 `409 CHAT_REPORT_NOT_REVIEWABLE`, 없는 신고는 `404 CHAT_REPORT_NOT_FOUND`다.
   - 관리자는 신고의 채팅방 ID로 관리자 채팅 조회(`GET /v1/admin/chat-room/{roomId}/messages`)를 열어 대화를 확인한다.
 
 ## 범위 밖

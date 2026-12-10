@@ -280,7 +280,7 @@
 | POST | `/v1/chat-room/{roomId}/reports` | 채팅방 신고 `{reasonQuestionId, detailReason}` (CHAT-REQ-034) |
 | POST·DELETE | `/v1/user/{userId}/block` | 차단·해제 (CHAT-REQ-035) |
 | GET | `/v1/user/blocks` | 내 차단 목록 |
-| GET | `/v1/admin/chat-reports?status=` | 관리자 채팅 신고 목록 |
+| GET | `/v1/admin/chat-reports?status=&proposalId=&keyword=` | 관리자 채팅 신고 목록 |
 | POST | `/v1/admin/chat-reports/{reportId}/accept`·`/reject` | 관리자 채팅 신고 처리 |
 | POST | `/v1/offer` (변경) | 첫 인사 `greeting` 필수 추가 |
 | GET | `/v1/admin/chat-room?proposalId=` | 관리자 채팅방 조회 |

@@ -88,16 +88,22 @@ report_router = APIRouter(
     response_model=ApiResponse[PageResponse[AdminChatReportResponse]],
     status_code=status.HTTP_200_OK,
     summary="채팅 신고 목록 조회 (관리자 전용)",
-    description="채팅방 신고를 오래된 접수 순으로 조회합니다. roomId로 관리자 채팅 조회를 열어 대화를 확인합니다.",
+    description=(
+        "채팅방 신고를 오래된 접수 순으로 조회합니다. roomId로 관리자 채팅 조회를 열어 대화를 확인합니다. "
+        "proposalId를 주면 그 요청의 채팅방에서 들어온 신고만 돌려줍니다."
+    ),
     responses={200: success_response(ADMIN_CHAT_REPORT_PAGE_EXAMPLE), **error_responses(AppError.VALIDATION_ERROR)},
 )
 def list_chat_reports(
     report_status: ChatReportStatus | None = Query(None, alias="status", description="이 상태의 신고만"),
+    proposal_id: int | None = Query(None, gt=0, alias="proposalId", description="이 요청의 채팅방에서 들어온 신고만"),
+    keyword: str | None = Query(None, description="신고 ID·요청 ID·신고자 ID·사유·상세 사유 검색"),
     page: int = Query(0, ge=0),
     size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
 ) -> ApiResponse[PageResponse[AdminChatReportResponse]]:
-    return ApiResponse(success=True, data=ChatReportService.list_reports(db, report_status, page, size))
+    data = ChatReportService.list_reports(db, report_status, page, size, proposal_id, keyword)
+    return ApiResponse(success=True, data=data)
 
 
 REVIEW_DESCRIPTION = (

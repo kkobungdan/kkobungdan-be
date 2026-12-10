@@ -711,7 +711,7 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 
 | 기능 | Method | Path | 인증 | 성공 상태 | 응답 data |
 |------|--------|------|------|-----------|-----------|
-| 채팅 신고 목록 조회 | `GET` | `/v1/admin/chat-reports?status=&page=&size=` | 관리자 | `200 OK` | `PageResponse<AdminChatReportResponse>` (오래된 접수 순) |
+| 채팅 신고 목록 조회 | `GET` | `/v1/admin/chat-reports?status=&proposalId=&keyword=&page=&size=` | 관리자 | `200 OK` | `PageResponse<AdminChatReportResponse>` (오래된 접수 순). `proposalId`를 주면 그 요청의 채팅방에서 들어온 신고만. `keyword`는 게시글 신고 목록과 같은 기준(신고 ID·요청 ID 일치, 신고자 ID·사유·상세 사유 부분 일치) |
 | 채팅 신고 승인 | `POST` | `/v1/admin/chat-reports/{reportId}/accept` | 관리자 | `200 OK` | `AdminChatReportResponse` |
 | 채팅 신고 반려 | `POST` | `/v1/admin/chat-reports/{reportId}/reject` | 관리자 | `200 OK` | `AdminChatReportResponse` |
 
@@ -750,7 +750,7 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | 임무 분쟁 판정 | `POST` | `/v1/admin/missions/{missionId}/resolve` | 관리자 필요 | `200 OK` | `MissionResponse` |
 | 수행비 지급 기록 | `POST` | `/v1/admin/missions/{missionId}/settlement` | 관리자 필요 | `200 OK` | `MissionResponse` |
 | 입금 확인 | `POST` | `/v1/admin/proposal/{proposalId}/confirm-payment` | 관리자 필요 | `200 OK` | `AdminProposalResponse` |
-| 게시글 신고 목록 조회 | `GET` | `/v1/admin/proposal-reports?status={status}&page={page}&size={size}` | 관리자 필요 | `200 OK` | `PageResponse<AdminProposalReportResponse>` |
+| 게시글 신고 목록 조회 | `GET` | `/v1/admin/proposal-reports?status={status}&proposalId={id}&keyword={keyword}&page={page}&size={size}` | 관리자 필요 | `200 OK` | `PageResponse<AdminProposalReportResponse>` |
 | 게시글 신고 승인 | `POST` | `/v1/admin/proposal-reports/{reportId}/accept` | 관리자 필요 | `200 OK` | `AdminProposalReportResponse` |
 | 게시글 신고 반려 | `POST` | `/v1/admin/proposal-reports/{reportId}/reject` | 관리자 필요 | `200 OK` | `AdminProposalReportResponse` |
 | 대시보드 집계 조회 | `GET` | `/v1/admin/summary` | 관리자 필요 | `200 OK` | `AdminSummaryResponse` |

@@ -71,6 +71,19 @@ PR #17 리뷰 중 사용자 결정. 신고 승인 뒤 조치는 알림만 먼저
 - [x] Green: 사건·문구, 알림 타입, 신고 승인 시 저장, 라우터 커밋 후 발송, 마이그레이션 0039
 - [x] 검증: `scripts/verify.sh all`, `scripts/verify.sh migration`
 
+## 추가: 관리자 채팅 신고 목록 요청 필터 (2026-12-10)
+
+관리자 웹 요청 상세 "신고 정보" 탭에서 그 요청의 게시글 신고와 채팅 신고를 함께 보여주려 한다(관리자 웹 요청). 게시글 신고 목록은 `proposalId`·`keyword`를 받지만 채팅 신고 목록은 `status`·`page`·`size`만 받았다.
+
+- `GET /v1/admin/chat-reports`에 `proposalId`(선택)를 더한다. 채팅 신고에는 요청 ID가 없어 채팅방(`chat_rooms.proposal_id`)으로 거른다.
+- `keyword`(선택)도 게시글 신고 목록과 같은 기준으로 더한다: 숫자면 신고 ID·요청 ID 일치, 그리고 신고자 ID·사유 문구·상세 사유 부분 일치.
+- 응답 형태와 정렬(오래된 접수 순)은 그대로다. 마이그레이션은 없다.
+
+- [x] 문서: API 스펙(게시글 신고 목록 쿼리 누락도 함께 채움), CHAT-REQ-034, 채팅 설계, CHAT-TS-134
+- [x] Red: CHAT-TS-134 실패 확인
+- [x] Green: 서비스·라우터
+- [x] 검증: `scripts/verify.sh all` 586 passed
+
 ## 범위 밖
 
 - 대화 보관하기
