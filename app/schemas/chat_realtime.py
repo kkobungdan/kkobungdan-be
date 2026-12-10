@@ -14,6 +14,7 @@ from app.models.chat import ChatRoomStatus, ChatRoomStatusReason
 from app.models.offer import OfferStatus
 from app.models.proposal import ProposalStatus
 from app.schemas.chat import ChatMessageResponse
+from app.services.chat.blocking import BlockStatus
 
 MESSAGE_CREATED = "chat.message.created"
 ROOM_UPDATED = "chat.room.updated"
@@ -38,7 +39,7 @@ class ChatMessageCreatedEvent(BaseModel):
 
 
 class ChatRoomUpdatedEvent(BaseModel):
-    """채팅방 상태·`statusReason`·요청·지원 상태가 바뀌었다. 두 참여자에게 보낸다."""
+    """채팅방 상태·`statusReason`·요청·지원 상태·차단이 바뀌었다. 두 참여자에게 보낸다."""
 
     type: Literal["chat.room.updated"] = _type_field(ROOM_UPDATED)
     room_id: int = Field(..., serialization_alias="roomId")
@@ -48,6 +49,11 @@ class ChatRoomUpdatedEvent(BaseModel):
     )
     proposal_status: ProposalStatus = Field(..., serialization_alias="proposalStatus")
     offer_status: OfferStatus = Field(..., serialization_alias="offerStatus")
+    block_status: BlockStatus = Field(
+        ...,
+        serialization_alias="blockStatus",
+        description="받는 사람 기준 차단 여부. 차단·해제하면 두 사람 사이의 모든 채팅방에 이 이벤트가 간다",
+    )
     version: int = Field(..., description="채팅방 순서 값. 이미 받은 값보다 작으면 버린다")
 
     model_config = ConfigDict(populate_by_name=True)

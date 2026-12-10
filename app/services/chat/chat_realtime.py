@@ -5,7 +5,7 @@
 | 받은 이벤트 | 보내는 실시간 이벤트 |
 |-------------|----------------------|
 | `chat.message.created` | 두 참여자에게 `chat.message.created`(보는 사람 기준 문구), 보낸 사람이 아닌 쪽에 `chat.unread.updated` |
-| `chat.room.updated` | 두 참여자에게 `chat.room.updated` |
+| `chat.room.updated` | 두 참여자에게 `chat.room.updated`(받는 사람 기준 `blockStatus`) |
 | `chat.read.updated` | 상대방에게 `chat.read.updated`, 읽은 사람에게 `chat.unread.updated` |
 
 다시 시도하지 않는다. 받을 연결이 없거나 전송 오류면 `SKIPPED`로 끝내고, 앱은 재연결 후 REST로 복구한다.
@@ -26,6 +26,7 @@ from app.schemas.chat_realtime import (
     ChatUnreadUpdatedEvent,
     UNREAD_UPDATED,
 )
+from app.services.chat.blocking import status_from
 from app.services.chat.chat_events import MESSAGE_CREATED, READ_UPDATED, ROOM_UPDATED
 from app.services.chat.chat_message_service import to_message_response
 from app.services.chat.chat_read_service import ChatReadService
@@ -87,8 +88,7 @@ class ChatRealtimeConsumer:
         payload = envelope.payload
         room_id = payload["roomId"]
         if envelope.event_type == ROOM_UPDATED:
-            event = _room_updated_event(payload)
-            return [(user_id, event) for user_id in connected.values()]
+            return [(user_id, _room_updated_event(payload, role)) for role, user_id in connected.items()]
 
         with self._session_factory() as db:
             room = db.get(ChatRoom, room_id)
@@ -138,7 +138,11 @@ def _dump(event: BaseModel) -> dict[str, Any]:
     return event.model_dump(by_alias=True, mode="json")
 
 
-def _room_updated_event(payload: dict) -> dict[str, Any]:
+def _room_updated_event(payload: dict, role: ChatRole) -> dict[str, Any]:
+    # 차단 값이 없는 이벤트(차단 구현 전에 기록된 것)는 차단 없음으로 본다.
+    orderer_blocked = bool(payload.get("ordererBlockedRunner"))
+    runner_blocked = bool(payload.get("runnerBlockedOrderer"))
+    mine, partners = (orderer_blocked, runner_blocked) if role == ChatRole.ORDERER else (runner_blocked, orderer_blocked)
     event = ChatRoomUpdatedEvent(
         type=ROOM_UPDATED,
         room_id=payload["roomId"],
@@ -146,6 +150,7 @@ def _room_updated_event(payload: dict) -> dict[str, Any]:
         status_reason=payload.get("statusReason"),
         proposal_status=payload["proposalStatus"],
         offer_status=payload["offerStatus"],
+        block_status=status_from(i_blocked=mine, partner_blocked=partners),
         version=payload["version"],
     )
     return _dump(event)

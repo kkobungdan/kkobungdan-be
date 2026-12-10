@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.time import utcnow_naive
@@ -170,6 +171,41 @@ class ChatLifecycle:
             .with_for_update()
             .one_or_none()
         )
+
+    # ------------------------------------------------------------------ 차단 (CHAT-REQ-035)
+
+    @staticmethod
+    def lock_rooms_between(db: Session, user_a: str, user_b: str) -> list[ChatRoom]:
+        """두 사람 사이의 모든 채팅방(역할 무관)을 id 순으로 잠근다. 차단 기록을 바꾸기 전에 부른다.
+
+        채팅 전송은 채팅방 → 차단 순서로 잠그므로 차단·해제도 같은 순서를 지켜야 교착이 없다. 보조 인덱스 범위가 아니라
+        기본 키로 잠가, 같은 두 사람의 새 지원(채팅방 생성)이 범위 잠금에 걸리지 않게 한다.
+        """
+        ids = [
+            row[0]
+            for row in db.query(ChatRoom.id)
+            .filter(
+                or_(
+                    and_(ChatRoom.orderer_id == user_a, ChatRoom.runner_id == user_b),
+                    and_(ChatRoom.orderer_id == user_b, ChatRoom.runner_id == user_a),
+                )
+            )
+            .all()
+        ]
+        if not ids:
+            return []
+        return (
+            db.query(ChatRoom).filter(ChatRoom.id.in_(ids)).order_by(ChatRoom.id).populate_existing().with_for_update().all()
+        )
+
+    @staticmethod
+    def on_block_changed(db: Session, rooms: list[ChatRoom]) -> None:
+        """차단·해제가 반영된 뒤 채팅방마다 순서 값을 올리고 `chat.room.updated`를 기록한다(CHAT-REQ-017).
+
+        채팅방 상태는 바꾸지 않는다. `rooms`는 `lock_rooms_between`으로 잠근 채팅방이다.
+        """
+        for room in rooms:
+            chat_events.record_room_updated(db, room)
 
     @staticmethod
     def _lock_rooms_of_proposal(db: Session, proposal_id: int) -> list[ChatRoom]:

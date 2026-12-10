@@ -7,11 +7,21 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.errors import AppError
-from app.core.openapi import ADMIN_CHAT_MESSAGE_LIST_EXAMPLE, ADMIN_CHAT_ROOM_LIST_EXAMPLE, error_responses, success_response
+from app.core.openapi import (
+    ADMIN_CHAT_MESSAGE_LIST_EXAMPLE,
+    ADMIN_CHAT_REPORT_ACCEPTED_EXAMPLE,
+    ADMIN_CHAT_REPORT_PAGE_EXAMPLE,
+    ADMIN_CHAT_REPORT_REJECTED_EXAMPLE,
+    ADMIN_CHAT_ROOM_LIST_EXAMPLE,
+    error_responses,
+    success_response,
+)
 from app.core.security import require_admin
-from app.schemas.chat import AdminChatMessageListResponse, AdminChatRoomResponse
-from app.schemas.common import ApiResponse
+from app.models.chat_report import ChatReportStatus
+from app.schemas.chat import AdminChatMessageListResponse, AdminChatReportResponse, AdminChatRoomResponse
+from app.schemas.common import ApiResponse, PageResponse
 from app.services.chat.chat_admin_service import ChatAdminService
+from app.services.chat.chat_report_service import ChatReportService
 
 router = APIRouter(
     prefix="/admin/chat-room",
@@ -59,3 +69,69 @@ def list_admin_chat_messages(
 ) -> ApiResponse[AdminChatMessageListResponse]:
     data = ChatAdminService.list_messages(db, room_id, before_seq=before_seq, after_seq=after_seq)
     return ApiResponse(success=True, data=data, message="Success")
+
+
+# ------------------------------------------------------------------ 채팅 신고 (CHAT-REQ-034)
+
+report_router = APIRouter(
+    prefix="/admin/chat-reports",
+    tags=["관리자"],
+    dependencies=[Depends(require_admin)],
+    responses=error_responses(AppError.INVALID_TOKEN, AppError.FORBIDDEN),
+)
+
+
+@report_router.get(
+    "",
+    response_model=ApiResponse[PageResponse[AdminChatReportResponse]],
+    status_code=status.HTTP_200_OK,
+    summary="채팅 신고 목록 조회 (관리자 전용)",
+    description="채팅방 신고를 오래된 접수 순으로 조회합니다. roomId로 관리자 채팅 조회를 열어 대화를 확인합니다.",
+    responses={200: success_response(ADMIN_CHAT_REPORT_PAGE_EXAMPLE), **error_responses(AppError.VALIDATION_ERROR)},
+)
+def list_chat_reports(
+    report_status: ChatReportStatus | None = Query(None, alias="status", description="이 상태의 신고만"),
+    page: int = Query(0, ge=0),
+    size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> ApiResponse[PageResponse[AdminChatReportResponse]]:
+    return ApiResponse(success=True, data=ChatReportService.list_reports(db, report_status, page, size))
+
+
+REVIEW_DESCRIPTION = "처리 대기(PENDING) 신고만 처리할 수 있습니다. 신고 기록만 바꾸고 채팅방·요청·지원·차단은 바꾸지 않습니다."
+
+
+@report_router.post(
+    "/{report_id}/accept",
+    response_model=ApiResponse[AdminChatReportResponse],
+    status_code=status.HTTP_200_OK,
+    summary="채팅 신고 승인 (관리자 전용)",
+    description=REVIEW_DESCRIPTION,
+    responses={
+        200: success_response(ADMIN_CHAT_REPORT_ACCEPTED_EXAMPLE),
+        **error_responses(AppError.VALIDATION_ERROR, AppError.CHAT_REPORT_NOT_FOUND, AppError.CHAT_REPORT_NOT_REVIEWABLE),
+    },
+)
+def accept_chat_report(
+    report_id: int = Path(..., gt=0, description="신고 ID"),
+    db: Session = Depends(get_db),
+) -> ApiResponse[AdminChatReportResponse]:
+    return ApiResponse(success=True, data=ChatReportService.accept(db, report_id), message="신고가 승인되었습니다.")
+
+
+@report_router.post(
+    "/{report_id}/reject",
+    response_model=ApiResponse[AdminChatReportResponse],
+    status_code=status.HTTP_200_OK,
+    summary="채팅 신고 반려 (관리자 전용)",
+    description=REVIEW_DESCRIPTION,
+    responses={
+        200: success_response(ADMIN_CHAT_REPORT_REJECTED_EXAMPLE),
+        **error_responses(AppError.VALIDATION_ERROR, AppError.CHAT_REPORT_NOT_FOUND, AppError.CHAT_REPORT_NOT_REVIEWABLE),
+    },
+)
+def reject_chat_report(
+    report_id: int = Path(..., gt=0, description="신고 ID"),
+    db: Session = Depends(get_db),
+) -> ApiResponse[AdminChatReportResponse]:
+    return ApiResponse(success=True, data=ChatReportService.reject(db, report_id), message="신고가 반려되었습니다.")

@@ -14,6 +14,7 @@ from app.core.database import Base
 # Import models so Base.metadata is populated for autogenerate.
 from app.models import (  # noqa: F401
     chat,
+    chat_report,
     dispute_evidence,
     dispute_survey,
     mission,
@@ -25,6 +26,7 @@ from app.models import (  # noqa: F401
     settlement,
     terms,
     user,
+    user_block,
 )
 
 
