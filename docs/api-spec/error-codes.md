@@ -74,11 +74,16 @@
 | 400 | `PROPOSAL_DEADLINE_INVALID` | 마감 시각은 현재 시각보다 이후여야 합니다. | |
 | 400 | `PROPOSAL_ERRAND_FEE_INVALID` | 심부름비는 1000원 이상이어야 합니다. | |
 | 400 | `SELF_OFFER_NOT_ALLOWED` | 본인의 요청에는 지원할 수 없습니다. | |
+| 400 | `SELF_BLOCK_NOT_ALLOWED` | 자기 자신은 차단할 수 없습니다. | |
 | 400 | `VALIDATION_ERROR` | 요청 값이 올바르지 않습니다.<br>필수 약관에 모두 동의해야 합니다. | 내부 사유 2종이 같은 코드로 나간다 |
 | 401 | `INVALID_TOKEN` | 유효하지 않은 토큰입니다.<br>인증 정보를 확인할 수 없습니다.<br>토큰 종류가 올바르지 않습니다.<br>인증 정보가 없습니다.<br>인증 정보가 올바르지 않습니다. | 내부 사유 5종이 같은 코드로 나간다 |
 | 403 | `FORBIDDEN` | 권한이 없습니다. | |
+| 403 | `OFFER_BLOCKED` | 지원할 수 없는 요청입니다. | 두 사람 중 한쪽이라도 차단함. 누가 차단했는지 드러내지 않는다 |
+| 403 | `OFFER_MATCH_BLOCKED` | 매칭할 수 없는 지원입니다. | 두 사람 중 한쪽이라도 차단함. 누가 차단했는지 드러내지 않는다 |
 | 403 | `PROPOSAL_SELF_REPORT_NOT_ALLOWED` | 본인의 요청은 신고할 수 없습니다. | |
 | 404 | `CHAT_ROOM_NOT_FOUND` | 채팅방을 찾을 수 없습니다. | |
+| 404 | `BLOCK_TARGET_NOT_FOUND` | 차단할 사용자를 찾을 수 없습니다. | 세션과 무관하다. `USER_NOT_FOUND`처럼 로그아웃하지 않는다 |
+| 404 | `CHAT_REPORT_NOT_FOUND` | 신고 내역을 찾을 수 없습니다. | 관리자 웹 전용 |
 | 404 | `OUTBOX_DELIVERY_NOT_FOUND` | 전달 기록을 찾을 수 없습니다. | 관리자 웹 전용 |
 | 404 | `DISPUTE_EVIDENCE_NOT_FOUND` | 분쟁 증빙을 찾을 수 없습니다. | |
 | 404 | `MISSION_NOT_FOUND` | 임무를 찾을 수 없습니다. | 관리자 웹 전용 |
@@ -92,6 +97,8 @@
 | 405 | `METHOD_NOT_ALLOWED` | 허용되지 않은 요청 방식입니다. | |
 | 409 | `DUPLICATE_OFFER` | 이미 해당 요청에 지원했습니다. | |
 | 409 | `DUPLICATE_PROPOSAL_REPORT` | 이미 해당 요청을 신고했습니다. | |
+| 409 | `DUPLICATE_CHAT_REPORT` | 이미 신고한 채팅방입니다. | 처리 대기 중인 내 신고가 있을 때 |
+| 409 | `CHAT_REPORT_NOT_REVIEWABLE` | 이미 처리된 신고입니다. | 관리자 웹 전용 |
 | 409 | `OFFER_NOT_ACCEPTABLE` | 수락할 수 없는 지원 상태입니다. | |
 | 409 | `OFFER_NOT_CANCELLABLE` | 취소할 수 없는 지원 상태입니다. | |
 | 409 | `OUTBOX_DELIVERY_NOT_RETRYABLE` | DEAD 상태인 전달만 다시 처리할 수 있습니다. | 관리자 웹 전용 |
@@ -120,7 +127,7 @@
 | 500 | `INTERNAL_SERVER_ERROR` | 서버 내부 오류가 발생했습니다. | |
 | 500 | `SMS_SENDER_NOT_CONFIGURED` | SMS 발신 설정이 완료되지 않았습니다. | |
 
-내부 enum은 57개지만 실제로 나가는 wire code는 **51개**다. 인증 실패 5종, 사용자 부재 2종,
+내부 enum은 70개지만 실제로 나가는 wire code는 **64개**다. 인증 실패 5종, 사용자 부재 2종,
 검증 실패 2종이 각각 하나의 코드로 합쳐지기 때문이며, 클라이언트는 enum 이름이 아니라 위 표의 code 기준으로 매핑한다.
 
 ## 탈퇴 차단 사유
@@ -171,7 +178,7 @@
 
 ## `HTTP_ERROR` — 42번째 값
 
-`error.code`의 스키마 열거형(`ErrorCode`)은 위 표의 50개에 `HTTP_ERROR` 하나를 더해 51개다.
+`error.code`의 스키마 열거형(`ErrorCode`)은 위 표의 64개에 `HTTP_ERROR` 하나를 더해 65개다.
 
 `HTTP_ERROR`는 카탈로그를 거치지 않은 `HTTPException`이 봉투를 탈 때만 나가는 방어용 값이다.
 HTTP 상태는 원래 예외의 것을 그대로 유지하고, 메시지는 `요청을 처리할 수 없습니다.`로 고정된다.

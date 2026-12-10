@@ -36,6 +36,8 @@ native ENUM으로 남아 있던 6개 컬럼은 `0029_replace_mysql_enums_with_va
 | `refunds` | refund | O | `docs/design-docs/refund-lifecycle.md` | 입금 확인된 요청의 환불 처리 정본 |
 | `chat_rooms` | chat | O | `docs/design-docs/chat-architecture.md` | 지원 1건당 행님–꼬붕 1:1 채팅방 |
 | `chat_messages` | chat | O | `docs/design-docs/chat-architecture.md` | 채팅방의 일반·시스템 채팅 |
+| `chat_reports` | chat | O | `docs/product-specs/chat-reporting.md` | 채팅방 상대방 신고 및 관리자 검토 이력 |
+| `user_blocks` | user-block | O | `docs/product-specs/user-block.md` | 사용자 간 차단 관계 (방향 있음) |
 | `outbox_events` | outbox | O | `docs/design-docs/outbox.md` | 상태 변경과 같은 트랜잭션에 기록한 이벤트 |
 | `event_deliveries` | outbox | O | `docs/design-docs/outbox.md` | 전달 대상별 처리 기록 (중복 방지·재시도·DEAD) |
 | `dispute_evidences` | execution/dispute-evidence | O | `docs/domain.md` | 분쟁 사유 증빙 |
@@ -58,6 +60,8 @@ users 1 -> 1 settlement_accounts
 proposals 1 -> N offers
 proposals 1 -> N dispute_evidences
 proposals 1 -> N proposal_reports
+chat_rooms 1 -> N chat_reports
+users 1 -> N user_blocks(blocker_id)
 proposals 1 -> 1 missions
 proposals 1 -> 1 refunds
 offers 1 -> N dispute_evidences
@@ -310,7 +314,7 @@ Legacy `phone_verifications`도 migration 기준으로 감사 컬럼이 있다.
 
 ## `chat_rooms`
 
-지원(Offer) 1건당 하나인 행님–꼬붕 1:1 채팅방이다. 0035_create_chat_tables에서 생성한다.
+지원(Offer) 1건당 하나인 행님–꼬붕 1:1 채팅방이다. 0035_create_chat_tables에서 생성하고, 0038_chat_room_menu에서 참여자별 고정·알림 끄기 컬럼을 더했다.
 
 | 컬럼 | 타입 | Null | 키/인덱스 | 설명 |
 |------|------|------|-----------|------|
@@ -325,7 +329,11 @@ Legacy `phone_verifications`도 migration 기준으로 감사 컬럼이 있다.
 | `last_message_at` | `datetime(6)` | YES | 위 두 인덱스 | 마지막 채팅 시각 (목록 정렬) |
 | `orderer_last_read_seq` | `bigint` | NO |  | 행님 읽음 위치 |
 | `runner_last_read_seq` | `bigint` | NO |  | 꼬붕 읽음 위치 |
-| `version` | `bigint` | NO |  | 상태·읽음 이벤트 순서 값 |
+| `version` | `bigint` | NO |  | 상태·읽음·차단 이벤트 순서 값 |
+| `orderer_pinned` | `tinyint(1)` | NO |  | 행님이 상단 고정했는지 (기본 0) |
+| `runner_pinned` | `tinyint(1)` | NO |  | 꼬붕이 상단 고정했는지 (기본 0) |
+| `orderer_muted` | `tinyint(1)` | NO |  | 행님이 알림을 껐는지 (기본 0) |
+| `runner_muted` | `tinyint(1)` | NO |  | 꼬붕이 알림을 껐는지 (기본 0) |
 | `created_at` | `datetime(6)` | NO |  | 생성 시각 |
 | `updated_at` | `datetime(6)` | NO |  | 수정 시각 |
 
@@ -346,6 +354,34 @@ Legacy `phone_verifications`도 migration 기준으로 감사 컬럼이 있다.
 | `system_event_key` | `varchar(100)` | YES | UNIQUE `uk_chat_messages_room_system_event_key` 일부 | 같은 사건 중복 저장 방지 키 |
 | `client_message_id` | `varchar(64)` | YES | UNIQUE `uk_chat_messages_sender_client_message_id` 일부 | 앱 전송 ID (중복 전송 방지) |
 | `created_at` | `datetime(6)` | NO |  | 전송 시각 |
+
+## `chat_reports`
+
+채팅방 상대방 신고다. 0038_chat_room_menu에서 생성한다. 사유는 `proposal_report_reason_questions`를 함께 쓴다. 같은 사람·같은 채팅방의 `PENDING` 신고 중복은 채팅방 행 잠금 아래에서 막는다(유니크 제약 없음, 처리 뒤 다시 신고 가능).
+
+| 컬럼 | 타입 | Null | 키/인덱스 | 설명 |
+|------|------|------|-----------|------|
+| `id` | `bigint` | NO | PK, auto increment | 신고 ID |
+| `room_id` | `bigint` | NO | INDEX `idx_chat_reports_room_reporter_status` 일부 | 신고한 채팅방 ID |
+| `reporter_id` | `varchar(36)` | NO | INDEX `idx_chat_reports_room_reporter_status` 일부 | 신고한 사용자 ID |
+| `reported_user_id` | `varchar(36)` | NO | INDEX `idx_chat_reports_reported_user_id` | 신고당한 사용자(채팅방 상대) ID |
+| `reason_question_id` | `bigint` | NO |  | 선택한 신고 사유 ID (`proposal_report_reason_questions.id`) |
+| `detail_reason` | `varchar(500)` | YES |  | 상세 사유 |
+| `status` | `varchar(20)` | NO | CHECK `ck_chat_reports_status_values`, INDEX `idx_chat_reports_status_created` 일부 | `PENDING`, `ACCEPTED`, `REJECTED` |
+| `created_at` | `datetime(6)` | NO | INDEX `idx_chat_reports_status_created` 일부 | 신고 접수 시각 |
+| `reviewed_at` | `datetime(6)` | YES |  | 관리자 처리 시각 |
+| `updated_at` | `datetime(6)` | NO |  | 수정 시각 |
+
+## `user_blocks`
+
+사용자 간 차단 관계다. 0038_chat_room_menu에서 생성한다. 방향이 있어 A→B와 B→A는 다른 행이다. 해제하면 행을 지운다.
+
+| 컬럼 | 타입 | Null | 키/인덱스 | 설명 |
+|------|------|------|-----------|------|
+| `id` | `bigint` | NO | PK, auto increment | 차단 ID |
+| `blocker_id` | `varchar(36)` | NO | UNIQUE `uk_user_blocks_blocker_blocked` 일부 | 차단한 사용자 ID |
+| `blocked_id` | `varchar(36)` | NO | UNIQUE `uk_user_blocks_blocker_blocked` 일부, INDEX `idx_user_blocks_blocked_id` | 차단당한 사용자 ID |
+| `created_at` | `datetime(6)` | NO |  | 처음 차단한 시각 |
 
 ## `outbox_events`
 

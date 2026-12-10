@@ -1,6 +1,6 @@
 # 채팅 신고
 
-> 상태: 초안
+> 상태: 구현됨 (2026-12-10)
 > 관련 문서: [`chat-requirements.md`](./chat-requirements.md), [`proposal-reporting.md`](./proposal-reporting.md), [`user-block.md`](./user-block.md)
 
 ## 목적
@@ -30,6 +30,24 @@
 - 관리자가 승인하면 신고는 `ACCEPTED`, 반려하면 `REJECTED`가 된다.
 - 승인·반려는 신고 기록만 바꾼다. 채팅방 상태, 요청·지원·임무 상태, 차단 관계는 바꾸지 않는다.
 - 신고는 시스템 채팅을 만들지 않는다.
+
+## 요구사항
+
+#### CHAT-REQ-034 — 채팅방 신고
+
+2026-12-10 iOS 채팅방 메뉴 요청으로 API를 정했다. 화면 흐름은 분쟁 접수와 같다: 사유 목록에서 하나 고르고, 상세 사유를 적고(기타면 필수), 제출하면 완료 화면.
+
+- **Who:** 행님, 꼬붕 (채팅방 참여자), 관리자
+- **When:** 채팅방 메뉴에서 "대화 신고"를 제출했을 때, 관리자가 신고를 처리할 때
+- **What:**
+  - 신고 사유 목록은 `GET /v1/chat-report-reasons`로 조회한다. 게시글 신고 사유(`GET /v1/proposal-report-reasons`)와 같은 목록·형식(`id`, `questionText`, `displayOrder`, `requiresDetail`)이다.
+  - 신고는 `POST /v1/chat-room/{roomId}/reports`에 `{reasonQuestionId, detailReason}`을 보낸다. 신고 대상은 그 채팅방의 상대방이다.
+  - 없는 채팅방은 `404 CHAT_ROOM_NOT_FOUND`, 참여자가 아니면 `403 FORBIDDEN`이다.
+  - 없거나 비활성인 사유, `requiresDetail` 사유의 상세 사유 누락, 공백뿐이거나 500자를 넘는 상세 사유는 `400 VALIDATION_ERROR`다.
+  - 같은 사람이 같은 채팅방에 처리 대기(`PENDING`) 신고가 있는데 다시 신고하면 `409 DUPLICATE_CHAT_REPORT`다. 동시에 두 번 보내도 하나만 접수된다.
+  - 신고해도 채팅방 상태, 차단, 채팅 전송 여부는 바뀌지 않는다. 시스템 채팅과 알림도 만들지 않는다.
+  - 관리자는 `GET /v1/admin/chat-reports`로 신고 목록(상태 필터, 페이지)을 보고, `POST /v1/admin/chat-reports/{reportId}/accept`·`/reject`로 처리한다. 처리 대기가 아닌 신고는 `409 CHAT_REPORT_NOT_REVIEWABLE`, 없는 신고는 `404 CHAT_REPORT_NOT_FOUND`다.
+  - 관리자는 신고의 채팅방 ID로 관리자 채팅 조회(`GET /v1/admin/chat-room/{roomId}/messages`)를 열어 대화를 확인한다.
 
 ## 범위 밖
 
