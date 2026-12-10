@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.core.errors import AppError
+from app.core.firebase import get_notification_worker
 from app.core.openapi import (
     ADMIN_CHAT_MESSAGE_LIST_EXAMPLE,
     ADMIN_CHAT_REPORT_ACCEPTED_EXAMPLE,
@@ -22,6 +23,7 @@ from app.schemas.chat import AdminChatMessageListResponse, AdminChatReportRespon
 from app.schemas.common import ApiResponse, PageResponse
 from app.services.chat.chat_admin_service import ChatAdminService
 from app.services.chat.chat_report_service import ChatReportService
+from app.services.notification_outbox import pop_pending_notification_ids
 
 router = APIRouter(
     prefix="/admin/chat-room",
@@ -98,7 +100,18 @@ def list_chat_reports(
     return ApiResponse(success=True, data=ChatReportService.list_reports(db, report_status, page, size))
 
 
-REVIEW_DESCRIPTION = "처리 대기(PENDING) 신고만 처리할 수 있습니다. 신고 기록만 바꾸고 채팅방·요청·지원·차단은 바꾸지 않습니다."
+REVIEW_DESCRIPTION = (
+    "처리 대기(PENDING) 신고만 처리할 수 있습니다. 채팅방·요청·지원·차단은 바꾸지 않습니다. "
+    "승인하면 신고한 사람에게 처리 완료(chat_report_accepted), 신고당한 사람에게 경고(chat_report_warning) 알림을 보내고, "
+    "반려하면 신고한 사람에게만 검토 완료(chat_report_rejected) 알림을 보냅니다."
+)
+
+
+def _queue_created_notifications(background_tasks: BackgroundTasks, db: Session) -> None:
+    """이번 요청에서 저장한 알림(PENDING)을 커밋 이후 발송하도록 예약한다."""
+    notification_ids = pop_pending_notification_ids(db)
+    if notification_ids:
+        background_tasks.add_task(get_notification_worker().flush_pending, SessionLocal, notification_ids)
 
 
 @report_router.post(
@@ -113,10 +126,13 @@ REVIEW_DESCRIPTION = "처리 대기(PENDING) 신고만 처리할 수 있습니�
     },
 )
 def accept_chat_report(
+    background_tasks: BackgroundTasks,
     report_id: int = Path(..., gt=0, description="신고 ID"),
     db: Session = Depends(get_db),
 ) -> ApiResponse[AdminChatReportResponse]:
-    return ApiResponse(success=True, data=ChatReportService.accept(db, report_id), message="신고가 승인되었습니다.")
+    report = ChatReportService.accept(db, report_id)
+    _queue_created_notifications(background_tasks, db)
+    return ApiResponse(success=True, data=report, message="신고가 승인되었습니다.")
 
 
 @report_router.post(
@@ -131,7 +147,10 @@ def accept_chat_report(
     },
 )
 def reject_chat_report(
+    background_tasks: BackgroundTasks,
     report_id: int = Path(..., gt=0, description="신고 ID"),
     db: Session = Depends(get_db),
 ) -> ApiResponse[AdminChatReportResponse]:
-    return ApiResponse(success=True, data=ChatReportService.reject(db, report_id), message="신고가 반려되었습니다.")
+    report = ChatReportService.reject(db, report_id)
+    _queue_created_notifications(background_tasks, db)
+    return ApiResponse(success=True, data=report, message="신고가 반려되었습니다.")

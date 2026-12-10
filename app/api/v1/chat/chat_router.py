@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.core.errors import AppError
+from app.core.firebase import get_notification_worker
 from app.core.openapi import (
     CHAT_MESSAGE_LIST_EXAMPLE,
     CHAT_MESSAGE_SEND_EXAMPLE,
@@ -44,9 +45,17 @@ from app.services.chat.chat_message_service import ChatMessageService
 from app.services.chat.chat_read_service import ChatReadService
 from app.services.chat.chat_report_service import ChatReportService
 from app.services.chat.chat_room_service import ChatRoomService, list_rooms
+from app.services.notification_outbox import pop_pending_notification_ids
 
 
 router = APIRouter(prefix="/chat-room", tags=["채팅"])
+
+
+def _queue_created_notifications(background_tasks: BackgroundTasks, db: Session) -> None:
+    """이번 요청에서 저장한 알림(PENDING)을 커밋 이후 발송하도록 예약한다."""
+    notification_ids = pop_pending_notification_ids(db)
+    if notification_ids:
+        background_tasks.add_task(get_notification_worker().flush_pending, SessionLocal, notification_ids)
 
 ROOM_ERRORS = error_responses(
     AppError.INVALID_TOKEN,
@@ -281,7 +290,8 @@ def unmute_chat_room(
         "채팅방 참여자가 상대방을 신고합니다. 사유는 GET /v1/chat-report-reasons 목록에서 고릅니다. "
         "requiresDetail 사유(기타)는 detailReason이 필수이고, detailReason은 공백일 수 없으며 500자 이하입니다. "
         "같은 채팅방에 내 처리 대기 신고가 있으면 409 DUPLICATE_CHAT_REPORT입니다. "
-        "신고해도 채팅방 상태와 채팅 전송은 그대로이고, 상대에게 알리지 않습니다."
+        "신고해도 채팅방 상태와 채팅 전송은 그대로입니다. 신고한 사람에게 접수 알림(chat_report_received)을 보내고, "
+        "상대에게는 알리지 않습니다."
     ),
     responses={
         201: success_response(CHAT_REPORT_CREATE_EXAMPLE),
@@ -296,9 +306,11 @@ def unmute_chat_room(
 )
 def report_chat_room(
     request: ChatReportCreateRequest,
+    background_tasks: BackgroundTasks,
     room_id: int = Path(..., gt=0, description="채팅방 ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ApiResponse[ChatReportResponse]:
     report = ChatReportService.create(db, room_id, current_user.id, request)
+    _queue_created_notifications(background_tasks, db)
     return ApiResponse(success=True, data=report, message="신고가 접수되었습니다.")

@@ -17,6 +17,7 @@ from app.schemas.chat import AdminChatReportResponse, ChatReportCreateRequest, C
 from app.schemas.common import PageResponse
 from app.schemas.proposal_report import ProposalReportReasonQuestionResponse
 from app.services.chat.chat_room_service import ChatRoomService, display_name
+from app.services.notification.chat_report_notice import notify_report_received, notify_report_reviewed
 
 
 class ChatReportService:
@@ -64,6 +65,8 @@ class ChatReportService:
             status=ChatReportStatus.PENDING,
         )
         db.add(report)
+        db.flush()
+        notify_report_received(db, report)  # 같은 트랜잭션에 저장, 라우터가 커밋 후 발송
         db.commit()
         db.refresh(report)
         return ChatReportResponse(
@@ -120,7 +123,7 @@ class ChatReportService:
 
     @staticmethod
     def _review(db: Session, report_id: int, result: ChatReportStatus) -> AdminChatReportResponse:
-        """신고 기록만 바꾼다. 채팅방·요청·지원·차단은 그대로다."""
+        """신고 기록을 바꾸고 결과 알림을 저장한다(NOTI-REQ-002). 채팅방·요청·지원·차단은 그대로다."""
         report = (
             db.query(ChatReport).filter(ChatReport.id == report_id).populate_existing().with_for_update().one_or_none()
         )
@@ -132,6 +135,7 @@ class ChatReportService:
             raise api_error(AppError.CHAT_REPORT_NOT_REVIEWABLE, f"status: {report.status.value}")
         report.status = result
         report.reviewed_at = utcnow_naive()
+        notify_report_reviewed(db, report)
         db.commit()
         db.refresh(report)
         return ChatReportService._to_admin_responses(db, [report])[0]
