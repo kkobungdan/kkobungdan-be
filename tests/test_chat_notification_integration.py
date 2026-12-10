@@ -334,3 +334,51 @@ def test_chat_report_review_notifications(client, db, factory, sample_user, admi
     ]
     assert all(notice.data is None for notice in reviewed)  # 채팅방·요청 ID로 신고자를 알 수 없게 한다
     assert queued == [notice.id for notice in reviewed]
+
+
+# ------------------------------------------------------------------ 게시글 신고 승인 안내 (NOTI-REQ-001)
+
+
+@pytest.mark.scenario("NOTI-TS-035")
+@pytest.mark.parametrize("alarm", [True, False])
+def test_before_offer_report_accepted_notification(journey, db, monkeypatch, alarm):
+    from app.models.proposal_report import ProposalReport, ProposalReportStatus
+
+    journey.orderer.alarm_enabled = alarm
+    db.commit()
+    queued = []
+
+    class Worker:
+        def flush_pending(self, factory, ids):
+            queued.extend(ids)
+
+    monkeypatch.setattr("app.api.v1.admin.admin_router.get_notification_worker", lambda: Worker())
+
+    journey.report_and_accept()
+
+    db.rollback()
+    notice = db.query(Notification).filter(Notification.notification_type == "proposal_reported").one()
+    assert notice.user_id == journey.orderer.id
+    assert (notice.title, notice.body) == ("요청이 내려갔어요.", "운영 정책에 따라 요청이 내려갔어요.")
+    assert json.loads(notice.data) == {"proposal_id": journey.proposal.id}
+    assert (notice.related_entity_type, notice.related_entity_id) == ("proposal", journey.proposal.id)
+    assert notice.status == ("pending" if alarm else "skipped")
+    assert queued == ([notice.id] if alarm else [])
+    assert db.query(ChatMessage).count() == 0
+
+    # 이미 내려간 요청의 다른 신고를 승인해도 다시 알리지 않는다.
+    first = db.query(ProposalReport).one()
+    other = journey.factory.user("01079100003", name="다른 신고자")
+    second = ProposalReport(
+        proposal_id=journey.proposal.id,
+        reporter_id=other.id,
+        reason_question_id=first.reason_question_id,
+        status=ProposalReportStatus.PENDING,
+    )
+    db.add(second)
+    db.commit()
+    response = journey.client.post(f"/v1/admin/proposal-reports/{second.id}/accept", headers=journey.admin_headers)
+    assert response.status_code == 200, response.json()
+    db.rollback()
+    assert db.query(Notification).filter(Notification.notification_type == "proposal_reported").count() == 1
+

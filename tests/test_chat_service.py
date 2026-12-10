@@ -91,6 +91,7 @@ ORDERER_SEES = {
     "ADMIN_CANCELLED_AFTER_MATCH": "종료된 임무예요. 더 이상 진행할 수 없어요.",
     "PAYOUT_COMPLETED": "꼬붕에게 수행비 15,000원이 입금됐어요.",
     "REFUND_COMPLETED": "행님에게 환불이 완료됐어요.",
+    "PROPOSAL_REPORTED": "운영 정책에 따라 요청이 내려가 채팅이 종료됐어요.",
 }
 RUNNER_SEES = {
     **ORDERER_SEES,
@@ -145,6 +146,8 @@ DELIVERY_TABLE = {
     ("PAYOUT_COMPLETED", "RUNNER"): (True, True),
     ("REFUND_COMPLETED", "ORDERER"): (True, True),
     ("REFUND_COMPLETED", "RUNNER"): (True, True),
+    ("PROPOSAL_REPORTED", "ORDERER"): (True, True),
+    ("PROPOSAL_REPORTED", "RUNNER"): (True, True),
 }
 
 

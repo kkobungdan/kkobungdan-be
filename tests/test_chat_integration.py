@@ -830,15 +830,26 @@ def test_admin_cancel_closes_rooms_that_were_still_open(journey, matched):
     assert journey.state(b) == (("CLOSED", "NOT_SELECTED") if matched else ("CLOSED", "ADMIN_CANCELLED"))
 
 
+REPORTED_TEXT = "운영 정책에 따라 요청이 내려가 채팅이 종료됐어요."
+
+
 @pytest.mark.scenario("CHAT-TS-022")
-def test_accepting_a_report_closes_waiting_rooms_without_a_system_chat(journey):
-    runner = journey.apply("01071000008", "꼬붕 하나")
-    before = journey.events(runner)
+def test_accepting_a_report_closes_waiting_rooms_with_a_report_notice(journey):
+    from app.models.notification import Notification
+
+    waiting = journey.apply("01071000008", "꼬붕 하나")
+    cancelled = journey.apply("01071000018", "꼬붕 둘")
+    assert journey.cancel_offer(cancelled).status_code == 204
+    cancelled_before = journey.events(cancelled)
 
     journey.report_and_accept()
 
-    assert journey.state(runner) == ("CLOSED", "ADMIN_CANCELLED")
-    assert journey.events(runner) == before
+    assert journey.state(waiting) == ("CLOSED", "ADMIN_CANCELLED")
+    assert journey.system_chats(waiting)[-1] == ("PROPOSAL_REPORTED", REPORTED_TEXT)
+    assert journey.system_chats(waiting, viewer=waiting)[-1] == ("PROPOSAL_REPORTED", REPORTED_TEXT)
+    assert journey.events(waiting).count("PROPOSAL_REPORTED") == 1
+    assert journey.events(cancelled) == cancelled_before  # 이미 닫힌 채팅방에는 남기지 않는다
+    assert journey.db.query(Notification).filter(Notification.notification_type == "proposal_reported").count() == 0
 
 
 @pytest.mark.scenario("CHAT-TS-023")
@@ -977,6 +988,7 @@ ORDERER_TEXT = {
     "ADMIN_CANCELLED_AFTER_MATCH": "종료된 임무예요. 더 이상 진행할 수 없어요.",
     "PAYOUT_COMPLETED": "꼬붕에게 수행비 5,000원이 입금됐어요.",
     "REFUND_COMPLETED": "행님에게 환불이 완료됐어요.",
+    "PROPOSAL_REPORTED": "운영 정책에 따라 요청이 내려가 채팅이 종료됐어요.",
 }
 RUNNER_TEXT = {
     **ORDERER_TEXT,
