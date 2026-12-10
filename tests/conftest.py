@@ -330,6 +330,12 @@ def client(
         "app.api.v1.admin.admin_router.get_notification_worker",
         lambda: NoopNotificationWorker(),
     )
+    for module in ("chat.chat_router", "admin.admin_chat_router"):
+        monkeypatch.setattr(
+            f"app.api.v1.{module}.get_notification_worker",
+            lambda: NoopNotificationWorker(),
+            raising=False,
+        )
 
     with TestClient(app) as test_client:
         yield OpenApiAssertingClient(test_client)
