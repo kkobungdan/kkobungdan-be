@@ -287,6 +287,19 @@ def outbox_events_for(db, event_type: str) -> list:
     return db.query(OutboxEvent).filter(OutboxEvent.event_type == event_type).order_by(OutboxEvent.id).all()
 
 
+def block(client, factory, blocker, target):
+    """blocker가 target을 차단한다 (CHAT-REQ-035)."""
+    response = client.post(f"/v1/user/{target.id}/block", headers=factory.headers_for(blocker))
+    assert response.status_code == 200, response.json()
+    return response
+
+
+def unblock(client, factory, blocker, target):
+    response = client.delete(f"/v1/user/{target.id}/block", headers=factory.headers_for(blocker))
+    assert response.status_code == 204
+    return response
+
+
 # ------------------------------------------------------------------ 채팅 전송 (CHAT-REQ-003, 019)
 
 
@@ -474,7 +487,7 @@ def test_user_and_system_chats_come_in_one_list_in_saved_order(client, db, facto
     "change",
     [
         "closed",
-        pytest.param("blocked", marks=pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)")),
+        "blocked",
     ],
 )
 def test_both_sides_can_read_existing_chats_after_close_or_block(client, db, factory, sample_user, change):
@@ -486,6 +499,8 @@ def test_both_sides_can_read_existing_chats_after_close_or_block(client, db, fac
     if change == "closed":
         room.status = ChatRoomStatus.CLOSED
         db.commit()
+    else:
+        block(client, factory, runner, sample_user)
 
     for viewer in (sample_user, runner):
         assert [m["seq"] for m in messages(client, factory, room.id, viewer)] == [1, 2, 3, 4, 5]
@@ -543,6 +558,10 @@ def test_chat_list_item_has_everything_the_list_screen_needs(client, db, factory
     assert item["proposalStatus"] == "OFFERED"
     assert item["offerStatus"] == "WAITING"
     assert item["blockStatus"] == "NONE"
+    assert (item["isPinned"], item["isMuted"]) == (False, False)
+
+    block(client, factory, sample_user, runner)
+    assert chat_list(client, factory, sample_user)["content"][0]["blockStatus"] == "BLOCKED_BY_ME"
 
 
 @pytest.mark.scenario("CHAT-TS-013")
@@ -867,9 +886,15 @@ def test_repeating_a_completion_is_rejected_and_changes_nothing(journey):
 
 
 @pytest.mark.scenario("CHAT-TS-027")
-@pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)")
-def test_completion_works_even_when_one_side_blocked_the_other(journey):
+def test_completion_works_even_when_one_side_blocked_the_other(journey, client, factory):
     """차단이 있어도 임무 완료(확인)는 처리된다."""
+    runner = journey.apply("01071000041", "꼬붕 하나")
+    journey.accept(runner)
+    block(client, factory, journey.orderer, runner)
+
+    assert journey.runner_complete(runner).status_code == 200
+    assert journey.orderer_confirm().status_code == 200
+    assert journey.state(runner) == ("CLOSED", "ALL_CONFIRMED")
 
 
 @pytest.mark.scenario("CHAT-TS-028")
@@ -892,9 +917,19 @@ def test_inactive_or_closed_room_rejects_new_chats(journey, client, factory, db,
 
 
 @pytest.mark.scenario("CHAT-TS-029")
-@pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)")
-def test_blocked_active_room_rejects_chats_from_both_sides(journey):
+def test_blocked_active_room_rejects_chats_from_both_sides(journey, client, factory, db):
     """한쪽이 차단한 ACTIVE 채팅방에서는 양쪽 모두 보낼 수 없다."""
+    runner = journey.apply("01071000042", "꼬붕 하나")
+    room_id = journey.room(runner).id
+    block(client, factory, runner, journey.orderer)
+    before = message_count(db, room_id)
+
+    for index, sender in enumerate((journey.orderer, runner)):
+        response = send(client, factory, room_id, sender, content="차단 중 채팅", client_message_id=f"blocked-{index}")
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "CHAT_ROOM_NOT_SENDABLE"
+    assert message_count(db, room_id) == before
+    assert journey.state(runner) == ("ACTIVE", None)  # 차단은 채팅방 상태를 바꾸지 않는다
 
 
 @pytest.mark.scenario("CHAT-TS-094")
@@ -1145,13 +1180,19 @@ def test_the_same_payout_handled_twice_leaves_one_notice(journey, db):
     [
         "payout-in-closed-room",
         "refund-in-closed-room",
-        pytest.param("blocked-room", marks=pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)")),
+        "blocked-room",
     ],
 )
-def test_money_notices_are_stored_even_in_closed_rooms(journey, case):
+def test_money_notices_are_stored_even_in_closed_rooms(journey, case, client, factory):
     runner = journey.apply("01071000021", "꼬붕 하나")
     journey.accept(runner)
-    if case == "payout-in-closed-room":
+    if case == "blocked-room":
+        block(client, factory, journey.orderer, runner)
+        journey.runner_complete(runner)
+        journey.orderer_confirm()
+        journey.payout(runner)
+        assert journey.events(runner)[-1] == "PAYOUT_COMPLETED"
+    elif case == "payout-in-closed-room":
         journey.runner_complete(runner)
         journey.orderer_confirm()
         assert journey.state(runner)[0] == "CLOSED"
@@ -1329,12 +1370,15 @@ def test_reading_a_chat_that_is_not_in_the_room_is_rejected(client, db, factory,
 @pytest.mark.scenario("CHAT-TS-034")
 @pytest.mark.parametrize(
     "case",
-    ["closed", pytest.param("blocked", marks=pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)"))],
+    ["closed", "blocked"],
 )
 def test_closed_room_can_still_be_read(client, db, factory, sample_user, case):
     runner = runner_with_account(factory, "01073000005", "꼬붕 하나")
     room = setup_room(db, factory, sample_user, runner)
-    close_room(db, room)
+    if case == "closed":
+        close_room(db, room)
+    else:
+        block(client, factory, runner, sample_user)
 
     response = read(client, factory, room.id, sample_user, 2)
 
@@ -1379,7 +1423,7 @@ def test_application_leaves_two_unread_for_orderer_and_one_for_runner(client, db
 @pytest.mark.scenario("CHAT-TS-037")
 @pytest.mark.parametrize(
     "case",
-    ["active-and-closed", pytest.param("blocked", marks=pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)"))],
+    ["active-and-closed", "blocked"],
 )
 def test_unread_summary_has_per_room_counts_and_a_total_including_closed_rooms(client, db, factory, sample_user, case):
     runner = runner_with_account(factory, "01073000008", "꼬붕 하나")
@@ -1390,6 +1434,8 @@ def test_unread_summary_has_per_room_counts_and_a_total_including_closed_rooms(c
     add_user_chats(db, closed, runner.id, 2)  # 4
     close_room(db, closed)
     assert read(client, factory, read_room.id, sample_user, 2).status_code == 200
+    if case == "blocked":
+        block(client, factory, sample_user, runner)
 
     summary = unread_summary(client, factory, sample_user)
 
@@ -1402,7 +1448,7 @@ def test_unread_summary_has_per_room_counts_and_a_total_including_closed_rooms(c
 @pytest.mark.scenario("CHAT-TS-038")
 @pytest.mark.parametrize(
     "case",
-    ["mixed-roles", pytest.param("blocked", marks=pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)"))],
+    ["mixed-roles", "blocked"],
 )
 def test_read_all_reads_every_room_in_both_roles_without_touching_the_partner(client, db, factory, sample_user, case):
     runner = runner_with_account(factory, "01073000009", "꼬붕 하나")
@@ -1415,6 +1461,8 @@ def test_read_all_reads_every_room_in_both_roles_without_touching_the_partner(cl
     add_user_chats(db, closed, runner.id, 1)
     close_room(db, closed)
     add_user_chats(db, as_runner, other_orderer.id, 3)
+    if case == "blocked":
+        block(client, factory, runner, sample_user)
 
     response = client.post("/v1/chat-room/read-all", headers=factory.headers_for(sample_user))
 
@@ -1945,9 +1993,26 @@ def test_reading_sends_read_position_to_partner_and_unread_counts_to_reader(clie
 
 
 @pytest.mark.scenario("CHAT-TS-050")
-@pytest.mark.skip(reason="사용자 차단 구현 후 활성화 (user-block.md)")
-def test_block_and_unblock_are_sent_to_both_participants():
+def test_block_and_unblock_are_sent_to_both_participants(client, db, factory, sample_user):
     """한쪽이 차단 후 해제하면 양쪽이 차단 상태 변경 이벤트를 두 번 받는다."""
+    runner = runner_with_account(factory, "01076000014", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+
+    with ws_connect(client, sample_user) as o_ws, ws_connect(client, runner) as r_ws:
+        run_realtime()
+        received(o_ws, sample_user)
+        received(r_ws, runner)
+        block(client, factory, sample_user, runner)
+        unblock(client, factory, sample_user, runner)
+        run_realtime()
+        orderer_events = of_type(received(o_ws, sample_user), "chat.room.updated", room.id)
+        runner_events = of_type(received(r_ws, runner), "chat.room.updated", room.id)
+
+    assert [e["blockStatus"] for e in orderer_events] == ["BLOCKED_BY_ME", "NONE"]
+    assert [e["blockStatus"] for e in runner_events] == ["BLOCKED_BY_PARTNER", "NONE"]
+    for events in (orderer_events, runner_events):
+        assert [(e["status"], e["offerStatus"]) for e in events] == [("ACTIVE", "WAITING")] * 2
+        assert events[0]["version"] < events[1]["version"]
 
 
 @pytest.mark.scenario("CHAT-TS-078")
@@ -2647,3 +2712,410 @@ def test_room_detail_carries_the_proposals_errand_fee_and_deadline(client, db, f
     for viewer in (sample_user, runner):
         detail = room_detail(client, factory, room.id, viewer)
         assert {key: detail[key] for key in ("errandFee", "deadline")} == expected
+
+
+# ================================================================== 채팅방 메뉴 (CHAT-REQ-032~036, 2026-12-10)
+
+
+def pin(client, factory, room_id: int, viewer, on: bool = True):
+    method = client.put if on else client.delete
+    return method(f"/v1/chat-room/{room_id}/pin", headers=factory.headers_for(viewer))
+
+
+def mute(client, factory, room_id: int, viewer, on: bool = True):
+    method = client.put if on else client.delete
+    return method(f"/v1/chat-room/{room_id}/mute", headers=factory.headers_for(viewer))
+
+
+def set_last_message_at(db, room, at: datetime) -> None:
+    room.last_message_at = at
+    db.commit()
+
+
+# ------------------------------------------------------------------ 상단 고정 (CHAT-REQ-032)
+
+
+@pytest.mark.scenario("CHAT-TS-118")
+def test_pinned_rooms_come_first_in_latest_chat_order_only_for_me(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01078000001", "꼬붕 하나")
+    older = setup_room(db, factory, sample_user, runner, title="오래된")
+    middle = setup_room(db, factory, sample_user, runner, title="중간")
+    newer = setup_room(db, factory, sample_user, runner, title="최근")
+    set_last_message_at(db, older, datetime(2026, 12, 1, 1, 0, 0))
+    set_last_message_at(db, middle, datetime(2026, 12, 1, 2, 0, 0))
+    set_last_message_at(db, newer, datetime(2026, 12, 1, 3, 0, 0))
+
+    assert pin(client, factory, older.id, sample_user).status_code == 200
+    assert pin(client, factory, middle.id, sample_user).status_code == 200
+
+    mine = chat_list(client, factory, sample_user)["content"]
+    assert [(item["id"], item["isPinned"]) for item in mine] == [(middle.id, True), (older.id, True), (newer.id, False)]
+    partners = chat_list(client, factory, runner)["content"]
+    assert [(item["id"], item["isPinned"]) for item in partners] == [(newer.id, False), (middle.id, False), (older.id, False)]
+
+
+@pytest.mark.scenario("CHAT-TS-119")
+def test_paging_walks_pinned_then_unpinned_rooms_without_gaps(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01078000002", "꼬붕 하나")
+    rooms = [setup_room(db, factory, sample_user, runner, title=f"요청 {i}") for i in range(5)]
+    for index, room in enumerate(rooms):
+        set_last_message_at(db, room, datetime(2026, 12, 1, 1, 0, 0) + timedelta(hours=index))
+    pinned = [rooms[0], rooms[2]]
+    for room in pinned:
+        assert pin(client, factory, room.id, sample_user).status_code == 200
+
+    seen, cursor = [], None
+    while True:
+        params = {"size": 1, **({"cursor": cursor} if cursor else {})}
+        page = chat_list(client, factory, sample_user, **params)
+        seen += [item["id"] for item in page["content"]]
+        cursor = page["nextCursor"]
+        if cursor is None:
+            break
+
+    assert seen == [rooms[2].id, rooms[0].id, rooms[4].id, rooms[3].id, rooms[1].id]
+
+
+@pytest.mark.scenario("CHAT-TS-120")
+def test_pin_and_mute_are_idempotent_per_participant_in_any_room_state(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01078000003", "꼬붕 하나")
+    outsider = factory.user("01078000004", name="제3자")
+    room = setup_room(db, factory, sample_user, runner)
+    close_room(db, room)
+    version = room_detail(client, factory, room.id, sample_user)["version"]
+
+    for _ in range(2):
+        response = pin(client, factory, room.id, runner)
+        assert response.status_code == 200, response.json()
+        assert response.json()["data"] == {"roomId": room.id, "isPinned": True, "isMuted": False}
+    for _ in range(2):
+        response = mute(client, factory, room.id, runner)
+        assert response.status_code == 200, response.json()
+        assert response.json()["data"] == {"roomId": room.id, "isPinned": True, "isMuted": True}
+
+    detail = room_detail(client, factory, room.id, runner)
+    assert (detail["isPinned"], detail["isMuted"]) == (True, True)
+    other_side = room_detail(client, factory, room.id, sample_user)
+    assert (other_side["isPinned"], other_side["isMuted"]) == (False, False)
+
+    for _ in range(2):
+        assert pin(client, factory, room.id, runner, on=False).json()["data"]["isPinned"] is False
+        assert mute(client, factory, room.id, runner, on=False).json()["data"]["isMuted"] is False
+    detail = room_detail(client, factory, room.id, runner)
+    assert (detail["isPinned"], detail["isMuted"], detail["version"]) == (False, False, version)
+
+    for call in (pin, mute):
+        response = call(client, factory, room.id, outsider)
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+# ------------------------------------------------------------------ 알림 끄기 (CHAT-REQ-033)
+
+
+@pytest.mark.scenario("CHAT-TS-121")
+def test_muted_room_skips_partner_chat_push_but_keeps_system_push_and_unread(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01078000005", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+    enable_push(db, sample_user, runner)
+    assert mute(client, factory, room.id, runner).status_code == 200
+    before = unread_summary(client, factory, runner).get(room.id, 0)
+    sender = FakePushSender()
+
+    seq = send(client, factory, room.id, sample_user, content="알림 끈 꼬붕에게").json()["data"]["seq"]
+    run_chat_push(sender)
+
+    assert for_seq(sender.sent, room.id, seq) == []
+    assert unread_summary(client, factory, runner)[room.id] == before + 1
+
+    assert client.delete(f"/v1/offer/{room.offer_id}", headers=factory.headers_for(runner)).status_code == 204
+    run_chat_push(sender)
+
+    bodies = [push["body"] for push in sender.to(runner)]
+    assert bodies[-1] == RUNNER_CANCEL_TEXT  # 알림을 꺼도 시스템 채팅 푸시는 간다
+    assert "알림 끈 꼬붕에게" not in bodies
+
+
+# ------------------------------------------------------------------ 채팅 신고 (CHAT-REQ-034)
+
+
+def seed_report_reasons(db) -> dict:
+    from app.models.proposal_report import ProposalReportReasonQuestion
+
+    spam = ProposalReportReasonQuestion(question_text="광고 또는 스팸이에요", display_order=1, is_active=True, requires_detail=False)
+    abuse = ProposalReportReasonQuestion(question_text="욕설이나 혐오 표현이 있어요", display_order=2, is_active=True, requires_detail=False)
+    other = ProposalReportReasonQuestion(question_text="기타", display_order=5, is_active=True, requires_detail=True)
+    hidden = ProposalReportReasonQuestion(question_text="숨긴 사유", display_order=9, is_active=False, requires_detail=False)
+    db.add_all([spam, abuse, other, hidden])
+    db.commit()
+    return {"spam": spam.id, "abuse": abuse.id, "other": other.id, "hidden": hidden.id}
+
+
+def report(client, factory, room_id: int, reporter, reason_id: int, detail: str | None = None):
+    body = {"reasonQuestionId": reason_id, **({"detailReason": detail} if detail is not None else {})}
+    return client.post(f"/v1/chat-room/{room_id}/reports", json=body, headers=factory.headers_for(reporter))
+
+
+def chat_reports(db, room_id: int) -> list:
+    from app.models.chat_report import ChatReport
+
+    db.rollback()  # 다른 세션이 커밋한 신고도 읽는다
+    return db.query(ChatReport).filter(ChatReport.room_id == room_id).order_by(ChatReport.id).all()
+
+
+@pytest.mark.scenario("CHAT-TS-122")
+def test_chat_report_reasons_are_the_proposal_report_reasons(client, db, factory, sample_user):
+    seed_report_reasons(db)
+
+    chat = client.get("/v1/chat-report-reasons", headers=factory.headers_for(sample_user))
+    proposal = client.get("/v1/proposal-report-reasons", headers=factory.headers_for(sample_user))
+
+    assert chat.status_code == 200, chat.json()
+    assert chat.json()["data"] == proposal.json()["data"]
+    assert [reason["questionText"] for reason in chat.json()["data"]] == ["광고 또는 스팸이에요", "욕설이나 혐오 표현이 있어요", "기타"]
+
+
+@pytest.mark.scenario("CHAT-TS-123")
+def test_participant_reports_the_partner_and_the_room_stays_as_it_was(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01078000006", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+    reasons = seed_report_reasons(db)
+    before = message_count(db, room.id)
+
+    response = report(client, factory, room.id, runner, reasons["abuse"], "욕을 했어요")
+
+    assert response.status_code == 201, response.json()
+    body = response.json()
+    assert body["message"] == "신고가 접수되었습니다."
+    data = body["data"]
+    assert (data["roomId"], data["reasonQuestionId"], data["reasonQuestionText"], data["detailReason"], data["status"]) == (
+        room.id, reasons["abuse"], "욕설이나 혐오 표현이 있어요", "욕을 했어요", "PENDING"
+    )
+    [saved] = chat_reports(db, room.id)
+    assert (saved.reporter_id, saved.reported_user_id) == (runner.id, sample_user.id)
+    assert message_count(db, room.id) == before  # 시스템 채팅을 만들지 않는다
+    detail = room_detail(client, factory, room.id, runner)
+    assert (detail["status"], detail["blockStatus"]) == ("ACTIVE", "NONE")
+    assert send(client, factory, room.id, runner, content="신고 후에도 보낼 수 있어요").status_code == 201
+
+
+@pytest.mark.scenario("CHAT-TS-124")
+def test_invalid_chat_reports_are_rejected_and_leave_nothing(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01078000007", "꼬붕 하나")
+    outsider = factory.user("01078000008", name="제3자")
+    room = setup_room(db, factory, sample_user, runner)
+    reasons = seed_report_reasons(db)
+
+    cases = [
+        (report(client, factory, room.id, runner, reasons["other"]), 400, "VALIDATION_ERROR"),
+        (report(client, factory, room.id, runner, reasons["other"], "   "), 400, "VALIDATION_ERROR"),
+        (report(client, factory, room.id, runner, reasons["hidden"]), 400, "VALIDATION_ERROR"),
+        (report(client, factory, room.id, runner, 999999), 400, "VALIDATION_ERROR"),
+        (report(client, factory, room.id, outsider, reasons["spam"]), 403, "FORBIDDEN"),
+        (report(client, factory, 999999, runner, reasons["spam"]), 404, "CHAT_ROOM_NOT_FOUND"),
+    ]
+
+    for response, status_code, code in cases:
+        assert response.status_code == status_code, response.json()
+        assert response.json()["error"]["code"] == code
+    assert chat_reports(db, room.id) == []
+
+
+@pytest.mark.scenario("CHAT-TS-125")
+def test_one_pending_report_per_reporter_and_room_until_it_is_handled(client, db, factory, sample_user, admin_headers):
+    runner = runner_with_account(factory, "01078000009", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+    reasons = seed_report_reasons(db)
+    first = report(client, factory, room.id, runner, reasons["spam"]).json()["data"]
+
+    again = report(client, factory, room.id, runner, reasons["abuse"])
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "DUPLICATE_CHAT_REPORT"
+
+    assert report(client, factory, room.id, sample_user, reasons["spam"]).status_code == 201  # 상대방은 따로 신고한다
+    assert client.post(f"/v1/admin/chat-reports/{first['id']}/reject", headers=admin_headers).status_code == 200
+    assert report(client, factory, room.id, runner, reasons["abuse"]).status_code == 201
+    assert len(chat_reports(db, room.id)) == 3
+
+
+@pytest.mark.scenario("CHAT-TS-127")
+def test_admin_lists_and_handles_chat_reports_without_touching_the_room(client, db, factory, sample_user, admin_headers):
+    runner = runner_with_account(factory, "01078000010", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+    reasons = seed_report_reasons(db)
+    by_runner = report(client, factory, room.id, runner, reasons["other"], "계속 연락해요").json()["data"]
+    by_orderer = report(client, factory, room.id, sample_user, reasons["spam"]).json()["data"]
+
+    listed = client.get("/v1/admin/chat-reports", params={"status": "PENDING"}, headers=admin_headers)
+    assert listed.status_code == 200, listed.json()
+    content = listed.json()["data"]["content"]
+    assert [item["id"] for item in content] == [by_runner["id"], by_orderer["id"]]
+    first = content[0]
+    assert (first["roomId"], first["proposalId"], first["reporterName"], first["reportedUserId"], first["reportedUserName"]) == (
+        room.id, room.proposal_id, "꼬붕 하나", sample_user.id, sample_user.name
+    )
+    assert (first["reasonQuestionText"], first["detailReason"], first["reviewedAt"]) == ("기타", "계속 연락해요", None)
+
+    accepted = client.post(f"/v1/admin/chat-reports/{by_runner['id']}/accept", headers=admin_headers)
+    rejected = client.post(f"/v1/admin/chat-reports/{by_orderer['id']}/reject", headers=admin_headers)
+    assert (accepted.json()["data"]["status"], rejected.json()["data"]["status"]) == ("ACCEPTED", "REJECTED")
+    assert accepted.json()["data"]["reviewedAt"] is not None
+
+    again = client.post(f"/v1/admin/chat-reports/{by_runner['id']}/reject", headers=admin_headers)
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "CHAT_REPORT_NOT_REVIEWABLE"
+    missing = client.post("/v1/admin/chat-reports/999999/accept", headers=admin_headers)
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "CHAT_REPORT_NOT_FOUND"
+    assert client.get("/v1/admin/chat-reports", params={"status": "PENDING"}, headers=admin_headers).json()["data"]["content"] == []
+    assert room_detail(client, factory, room.id, runner)["status"] == "ACTIVE"
+
+
+# ------------------------------------------------------------------ 차단 (CHAT-REQ-035·036)
+
+
+def blocked_list(client, factory, viewer) -> list[dict]:
+    response = client.get("/v1/user/blocks", headers=factory.headers_for(viewer))
+    assert response.status_code == 200, response.json()
+    return response.json()["data"]
+
+
+@pytest.mark.scenario("CHAT-TS-128")
+def test_block_is_idempotent_listed_and_removable(client, db, factory, sample_user):
+    target = factory.user("01078000011", name="차단할 사람")
+
+    first = block(client, factory, sample_user, target).json()["data"]
+    second = block(client, factory, sample_user, target).json()["data"]
+
+    assert first["userId"] == target.id and first["name"] == "차단할 사람"
+    assert second["blockedAt"] == first["blockedAt"]
+    assert blocked_list(client, factory, sample_user) == [first]
+    assert blocked_list(client, factory, target) == []  # 나를 차단한 사람은 내 목록에 없다
+
+    unblock(client, factory, sample_user, target)
+    unblock(client, factory, sample_user, target)
+    assert blocked_list(client, factory, sample_user) == []
+
+
+@pytest.mark.scenario("CHAT-TS-129")
+def test_cannot_block_self_or_missing_users_and_withdrawn_blocks_stay_removable(client, db, factory, sample_user):
+    withdrawn = factory.user("01078000012", name="탈퇴할 사람")
+    blocked_then_gone = factory.user("01078000013", name="나중에 탈퇴")
+    withdrawn.deleted, withdrawn.name = True, None
+    db.commit()
+
+    cases = [
+        (sample_user.id, 400, "SELF_BLOCK_NOT_ALLOWED"),
+        ("00000000-0000-0000-0000-000000000000", 404, "BLOCK_TARGET_NOT_FOUND"),
+        (withdrawn.id, 404, "BLOCK_TARGET_NOT_FOUND"),
+    ]
+    for user_id, status_code, code in cases:
+        response = client.post(f"/v1/user/{user_id}/block", headers=factory.headers_for(sample_user))
+        assert response.status_code == status_code, response.json()
+        assert response.json()["error"]["code"] == code
+
+    block(client, factory, sample_user, blocked_then_gone)
+    blocked_then_gone.deleted, blocked_then_gone.name = True, None
+    db.commit()
+    assert [item["name"] for item in blocked_list(client, factory, sample_user)] == ["탈퇴한 사용자"]
+    unblock(client, factory, sample_user, blocked_then_gone)
+    assert blocked_list(client, factory, sample_user) == []
+
+
+@pytest.mark.scenario("CHAT-TS-130")
+def test_block_status_is_shown_from_each_side_in_every_room_between_them(client, db, factory, sample_user):
+    other = runner_with_account(factory, "01078000014", "상대")
+    factory.settlement_account(sample_user)
+    as_orderer = setup_room(db, factory, sample_user, other, title="내 요청")
+    as_runner = setup_room(db, factory, other, sample_user, title="상대 요청")
+
+    def statuses(viewer) -> set[tuple]:
+        listed = {(item["id"], item["blockStatus"]) for item in chat_list(client, factory, viewer)["content"]}
+        detailed = {(room.id, room_detail(client, factory, room.id, viewer)["blockStatus"]) for room in (as_orderer, as_runner)}
+        assert listed == detailed
+        return listed
+
+    block(client, factory, sample_user, other)
+    assert statuses(sample_user) == {(as_orderer.id, "BLOCKED_BY_ME"), (as_runner.id, "BLOCKED_BY_ME")}
+    assert statuses(other) == {(as_orderer.id, "BLOCKED_BY_PARTNER"), (as_runner.id, "BLOCKED_BY_PARTNER")}
+
+    block(client, factory, other, sample_user)
+    assert statuses(sample_user) == {(as_orderer.id, "BLOCKED_BY_ME"), (as_runner.id, "BLOCKED_BY_ME")}
+    assert statuses(other) == {(as_orderer.id, "BLOCKED_BY_ME"), (as_runner.id, "BLOCKED_BY_ME")}
+
+
+@pytest.mark.scenario("CHAT-TS-131")
+@pytest.mark.parametrize("blocker", ["orderer", "runner"])
+def test_blocked_pair_cannot_apply_and_nothing_is_left(client, db, factory, sample_user, blocker):
+    from app.models.chat import ChatRoom
+
+    runner = runner_with_account(factory, "01078000015", "꼬붕 하나")
+    proposal = factory.proposal(sample_user.id, ProposalStatus.POSTED)
+    if blocker == "orderer":
+        block(client, factory, sample_user, runner)
+    else:
+        block(client, factory, runner, sample_user)
+
+    response = client.post("/v1/offer", json=offer_payload(proposal.id), headers=factory.headers_for(runner))
+
+    assert response.status_code == 403, response.json()
+    assert (response.json()["error"]["code"], response.json()["error"]["message"]) == ("OFFER_BLOCKED", "지원할 수 없는 요청입니다.")
+    db.expire_all()
+    assert db.query(Offer).filter(Offer.proposal_id == proposal.id).count() == 0
+    assert db.query(ChatRoom).filter(ChatRoom.proposal_id == proposal.id).count() == 0
+    assert db.get(Proposal, proposal.id).status == ProposalStatus.POSTED
+
+
+@pytest.mark.scenario("CHAT-TS-132")
+@pytest.mark.parametrize("blocker", ["orderer", "runner"])
+def test_waiting_offer_of_a_blocked_pair_cannot_be_matched_until_unblocked(journey, client, factory, db, blocker):
+    runner = journey.apply("01078000016", "꼬붕 하나")
+    pair = (journey.orderer, runner) if blocker == "orderer" else (runner, journey.orderer)
+    block(client, factory, *pair)
+
+    response = client.post(f"/v1/offer/{journey.offer_ids[runner.id]}/accept", headers=factory.headers_for(journey.orderer))
+
+    assert response.status_code == 403, response.json()
+    assert (response.json()["error"]["code"], response.json()["error"]["message"]) == ("OFFER_MATCH_BLOCKED", "매칭할 수 없는 지원입니다.")
+    db.expire_all()
+    assert db.get(Offer, journey.offer_ids[runner.id]).status == OfferStatus.WAITING
+    assert db.get(Proposal, journey.proposal.id).status == ProposalStatus.OFFERED
+    assert journey.state(runner) == ("ACTIVE", None)
+
+    unblock(client, factory, *pair)
+    journey.accept(runner)
+
+
+@pytest.mark.scenario("CHAT-TS-133")
+def test_unblocking_lets_both_sides_chat_again(client, db, factory, sample_user):
+    runner = runner_with_account(factory, "01078000017", "꼬붕 하나")
+    room = setup_room(db, factory, sample_user, runner)
+    block(client, factory, runner, sample_user)
+    assert send(client, factory, room.id, sample_user, client_message_id="before").status_code == 409
+
+    unblock(client, factory, runner, sample_user)
+
+    assert send(client, factory, room.id, sample_user, client_message_id="after-1").status_code == 201
+    assert send(client, factory, room.id, runner, client_message_id="after-2").status_code == 201
+    assert room_detail(client, factory, room.id, sample_user)["blockStatus"] == "NONE"
+
+
+@pytest.mark.scenario("CHAT-TS-126")
+def test_the_same_report_sent_twice_at_once_is_accepted_once(parallel, db, factory, sample_user, monkeypatch):
+    from app.services.chat.chat_report_service import ChatReportService
+
+    runner = runner_with_account(factory, "01078000018", "꼬붕 하나")
+    offer_id = p_apply(parallel, open_proposal(factory, sample_user), runner)
+    room = fresh_room(db, offer_id)
+    reasons = seed_report_reasons(db)
+    meet_before(monkeypatch, (ChatReportService, "_resolve_reason_question"))
+    body = {"reasonQuestionId": reasons["spam"]}
+
+    responses = parallel.at_once(
+        ("POST", f"/v1/chat-room/{room.id}/reports", runner, body),
+        ("POST", f"/v1/chat-room/{room.id}/reports", runner, body),
+    )
+
+    assert statuses(responses) == [201, 409]
+    assert [r.json()["error"]["code"] for r in responses if r.status_code == 409] == ["DUPLICATE_CHAT_REPORT"]
+    assert len(chat_reports(db, room.id)) == 1
