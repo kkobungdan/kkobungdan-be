@@ -18,7 +18,7 @@
 - 행님 분쟁 접수는 `ALL_COMPLETED`에서 거절되며 상태와 timestamp를 유지한다.
 - 행님 분쟁 접수는 꼬붕에게 분쟁 시스템 채팅을 생성하고 알림 설정에 따라 푸시한다.
 - 게시글 신고는 다른 사용자의 공개 모집 상태 Proposal에 한해 생성하며, 사용자당 게시글별 한 건만 허용한다. 사유 항목은 필수이고, `requiresDetail`이 `true`인 사유(기타)를 고를 때만 상세 사유가 필수다.
-- 관리자 신고 승인은 Proposal을 `REPORTED`로 전환하고 대기 Offer를 거절하며 공개 목록에서 제외한다. 반려는 Proposal 상태를 바꾸지 않고 신고 이력을 유지한다.
+- 관리자 신고 승인은 Proposal을 `REFUND_PENDING`으로 전환하고 `PROPOSAL_REPORTED` 환불을 만들며 대기 Offer를 거절하고 공개 목록에서 제외한다. 반려는 Proposal 상태를 바꾸지 않고 신고 이력을 유지한다.
 - ORM 모델 계약은 문서화된 필드와 enum 정책이 구현에 남아 있는지 확인한다.
 
 ## 시나리오 목록
@@ -53,7 +53,10 @@
 | PROPOSAL-TS-024 | 게시글 신고 사유 목록은 활성 사유만 표시 순서대로 반환한다 | `test_proposal_report_integration.py::test_list_proposal_report_reasons_returns_active_ordered_questions` |
 | PROPOSAL-TS-025 | 게시글 신고는 공개 요청·다른 사용자·사용자당 1건 규칙을 검증한다 | `test_proposal_report_integration.py::test_create_proposal_report_validates_public_target_reporter_and_duplicate` |
 | PROPOSAL-TS-026 | 게시글 신고 사유는 필수이고 기타 사유일 때만 상세 사유가 필수다 | `test_proposal_report_integration.py::test_create_proposal_report_requires_detail_only_for_etc_reason` |
-| PROPOSAL-TS-027 | 신고 승인은 요청을 `REPORTED`로 바꾸고 대기 지원을 거절한다 | `test_proposal_report_integration.py::test_accept_proposal_report_marks_proposal_reported_and_rejects_waiting_offers` |
+| PROPOSAL-TS-027 | 신고 승인은 요청을 `REFUND_PENDING`으로 바꾸고 대기 지원을 거절하며 `PROPOSAL_REPORTED` 환불(`PENDING`, 수행비)을 만든다 | `test_proposal_report_integration.py::test_accept_proposal_report_moves_proposal_to_refund_and_rejects_waiting_offers` |
 | PROPOSAL-TS-028 | 관리자는 신고를 반려할 수 있고 처리한 신고는 다시 처리할 수 없다 | `test_proposal_report_integration.py::test_admin_can_reject_report_and_cannot_review_report_twice` |
 | PROPOSAL-TS-029 | 관리자 신고 조회는 신고자 이름을 내려준다 | `test_proposal_report_integration.py::test_admin_report_views_expose_reporter_name` |
 | PROPOSAL-TS-030 | 앱의 신고 생성 응답은 신고자 이름을 채우지 않는다 | `test_proposal_report_integration.py::test_report_creation_response_omits_reporter_name` |
+| PROPOSAL-TS-031 | 신고 승인으로 생긴 환불은 관리자 환불 목록에 나오고, 완료하면 요청이 `REFUNDED`가 된다 | `test_proposal_report_integration.py::test_report_refund_is_listed_and_completes_to_refunded` |
+| PROPOSAL-TS-032 | 이미 신고 승인으로 내려간 요청의 다른 신고를 승인하면 신고만 `ACCEPTED`가 되고 환불은 하나다 | `test_proposal_report_integration.py::test_accepting_another_report_after_take_down_only_updates_report` |
+| PROPOSAL-TS-033 | 마이그레이션 백필은 환불 없는 `REPORTED` 요청에 `PROPOSAL_REPORTED` 환불을 만들고 `REFUND_PENDING`으로 바꾸며, 두 번 실행해도 같다 | `test_proposal_report_integration.py::test_backfill_refunds_for_reported_proposals` |

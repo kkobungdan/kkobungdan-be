@@ -18,7 +18,7 @@ Proposal은 행님 관점의 모집 및 수행 상태를 추적한다.
 | DISPUTED | 분쟁 접수 |
 | REFUND_PENDING | 취소가 확정되어 행님 환불을 기다리는 상태 |
 | REFUNDED | 행님 환불이 완료된 상태 |
-| REPORTED | 관리자 승인으로 신고 처리된 게시글 |
+| REPORTED | (사용 안 함) 과거 신고 승인 상태. 2026-12-11부터 신고 승인은 `REFUND_PENDING`으로 보내고 기존 데이터도 옮겼다. 계약 호환을 위해 값만 남는다 |
 | CANCELLED | 입금 확인 전 취소되어 환불 없이 종결된 상태 |
 
 ### Proposal 상태 전이
@@ -33,7 +33,7 @@ Proposal은 행님 관점의 모집 및 수행 상태를 추적한다.
 | `MATCHED/ORDER_COMPLETED -> DISPUTED` | 행님 또는 꼬붕이 분쟁을 접수할 때 |
 | `DISPUTED -> ALL_COMPLETED` | 행님 책임으로 분쟁이 종결되어 꼬붕 지급 대상이 될 때 |
 | `DISPUTED -> REFUND_PENDING` | 꼬붕 책임으로 분쟁이 종결되어 행님 환불 대상이 될 때 |
-| `POSTED/OFFERED -> REPORTED` | 관리자가 게시글 신고를 승인할 때 |
+| `POSTED/OFFERED -> REFUND_PENDING` | 관리자가 게시글 신고를 승인할 때. `PROPOSAL_REPORTED` 환불이 생긴다 |
 | `HOLDING -> CANCELLED` | 오더가 입금 확인 전 Proposal을 취소할 때 |
 | `POSTED/OFFERED -> REFUND_PENDING` | 오더가 입금 확인 후 매칭 전 Proposal을 취소할 때 |
 | `HOLDING -> CANCELLED` | 관리자가 입금 확인 전 Proposal을 취소할 때 |
@@ -160,7 +160,7 @@ Refund는 Proposal의 전액 환불 처리 정본이다. 매칭 전 취소는 Mi
 | 전이 | 발생 시점 |
 |------|-----------|
 | `(없음) -> REVIEW` | 입금 확인 전(`HOLDING`) 요청이 취소될 때. Proposal은 `CANCELLED`가 된다 |
-| `(없음) -> PENDING` | 입금 확인 후 취소 또는 분쟁 실패로 환불 대상이 확정될 때. Proposal은 `REFUND_PENDING`이 된다 |
+| `(없음) -> PENDING` | 입금 확인 후 취소, 분쟁 실패, 게시글 신고 승인으로 환불 대상이 확정될 때. Proposal은 `REFUND_PENDING`이 된다 |
 | `REVIEW -> PENDING` | 관리자가 대조 후 입금을 확인할 때. Proposal은 `CANCELLED`에서 `REFUND_PENDING`으로 되돌아간다 |
 | `REVIEW -> VOIDED` | 관리자가 대조 후 입금이 없다고 판단할 때. Proposal은 `CANCELLED`로 남는다 |
 | `PENDING -> COMPLETED` | 관리자가 실제 이체 후 환불 완료를 기록할 때. Proposal은 `REFUNDED`가 된다 |
@@ -174,7 +174,7 @@ Refund는 Proposal의 전액 환불 처리 정본이다. 매칭 전 취소는 Mi
 - 수락된 Offer ID가 매칭 이후 수행 건의 기준 식별자다.
 - 매칭 이후 행님 관점 진행 상태는 Proposal, 꼬붕 관점 진행 상태는 Offer에서 추적한다.
 - 분쟁 사유 및 선택한 분쟁 설문 질문 ID는 DisputeEvidence에 기록한다. 신고·탈퇴와 같이 사유 선택은 필수이고, `requires_detail`이 `true`인 사유(기타)를 고를 때만 상세 사유가 필수다.
-- 공개 모집 상태의 Proposal은 다른 사용자가 신고할 수 있으며, 승인된 신고는 Proposal을 `REPORTED`로 전환하고 대기 Offer를 거절한다.
+- 공개 모집 상태의 Proposal은 다른 사용자가 신고할 수 있으며, 승인된 신고는 Proposal을 `REFUND_PENDING`으로 전환하고 `PROPOSAL_REPORTED` 환불을 만들며 대기 Offer를 거절한다. 신고는 입금 확인 후에만 가능하므로 승인하면 항상 환불한다.
 - 입금 확인 대기(`HOLDING`) Proposal은 `created_at` 기준 24시간이 지나면 자동으로 `CANCELLED`가 된다.
 - 입금 확인 전(`HOLDING`) 취소는 Proposal을 바로 `CANCELLED`로 종결하되 `REVIEW` 상태의 Refund를 남긴다. 관리자 입금 확인과 실제 입금 사이에 시차가 있어 취소 시점에는 입금 여부를 알 수 없기 때문이다. 자동 취소도 같다.
 - 입금 확인 이후 취소는 항상 `PENDING` Refund를 만들고 `REFUND_PENDING`을 거친다.

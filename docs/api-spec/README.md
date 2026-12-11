@@ -795,7 +795,8 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 `REFUND_PENDING`으로 전이하며 환불을 생성한다. 수행 중이던 지원은 `CANCELLED`, 미션은
 `FAILED`가 된다. 미션이 이미 `COMPLETED`, `PAID`, `FAILED`면 취소를 거절한다.
 
-환불 응답의 `reason`은 `USER_CANCELLED`, `ADMIN_CANCELLED`, `DISPUTE_FAILED` 중 하나다.
+환불 응답의 `reason`은 `USER_CANCELLED`, `ADMIN_CANCELLED`, `DISPUTE_FAILED`, `PAYMENT_EXPIRED`, `PROPOSAL_REPORTED` 중 하나다.
+게시글 신고 승인은 요청을 `REFUND_PENDING`으로 바꾸고 `PROPOSAL_REPORTED` 환불을 만든다.
 관리자 취소 메모나 분쟁 입력 사유는 `reasonDetail`로 별도 반환한다.
 
 ### Settlement API
@@ -1009,7 +1010,7 @@ Offer 조회 API에서 사용하는 응답이다. `OfferResponse`와 동일한 t
 | DISPUTED | 분쟁 접수 |
 | REFUND_PENDING | 환불 대기 |
 | REFUNDED | 환불 완료 |
-| REPORTED | 관리자 승인으로 신고 처리됨 |
+| REPORTED | (사용 안 함) 과거 신고 승인 상태. 신고 승인은 이제 `REFUND_PENDING`이 된다 |
 | CANCELLED | 취소됨 |
 
 ### OfferStatus

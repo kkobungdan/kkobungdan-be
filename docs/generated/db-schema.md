@@ -302,7 +302,7 @@ Legacy `phone_verifications`도 migration 기준으로 감사 컬럼이 있다.
 | `mission_id` | `bigint` | YES | UNIQUE `uk_refunds_mission_id` | 수락 이후 환불이면 연결된 Mission ID |
 | `orderer_id` | `varchar(36)` | NO | INDEX `ix_refunds_orderer_id` | 환불받을 행님 사용자 ID |
 | `amount` | `integer` | NO |  | 요청의 수행비 전액 |
-| `reason` | `varchar(30)` | NO |  | `USER_CANCELLED`, `ADMIN_CANCELLED`, `DISPUTE_FAILED`, `PAYMENT_EXPIRED` |
+| `reason` | `varchar(30)` | NO |  | `USER_CANCELLED`, `ADMIN_CANCELLED`, `DISPUTE_FAILED`, `PAYMENT_EXPIRED`, `PROPOSAL_REPORTED` |
 | `reason_detail` | `text` | YES |  | 관리자 취소 메모 또는 사용자 분쟁 사유 |
 | `status` | `varchar(20)` | NO | INDEX `idx_refunds_status_requested` | `REVIEW`, `PENDING`, `COMPLETED`, `VOIDED` |
 | `requested_at` | `datetime(6)` | NO | INDEX `idx_refunds_status_requested` | 환불 대상 확정 시각 |
