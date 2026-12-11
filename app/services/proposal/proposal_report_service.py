@@ -12,6 +12,7 @@ from app.models.notification import NotificationType
 from app.models.offer import Offer, OfferStatus
 from app.models.proposal import Proposal, ProposalStatus
 from app.models.proposal_report import ProposalReport, ProposalReportReasonQuestion, ProposalReportStatus
+from app.models.refund import RefundReason
 from app.schemas.admin import AdminProposalReportResponse
 from app.schemas.common import PageResponse
 from app.schemas.proposal_report import ProposalReportCreateRequest, ProposalReportReasonQuestionResponse, ProposalReportResponse
@@ -19,6 +20,7 @@ from app.services.admin.admin_user_display import WITHDRAWN_USER_NAME, admin_use
 from app.services.chat.chat_lifecycle import ChatLifecycle
 from app.services.locking import lock_proposal
 from app.services.notification.proposal_notice import create_before_offer_notice
+from app.services.refund.refund_service import RefundService
 
 
 REPORTABLE_PROPOSAL_STATUSES = (ProposalStatus.POSTED, ProposalStatus.OFFERED)
@@ -222,10 +224,10 @@ class ProposalReportService:
         proposal = lock_proposal(db, report.proposal_id)
         if proposal is None:
             raise api_error(AppError.PROPOSAL_NOT_FOUND, f"id: {report.proposal_id}")
-        if proposal.status not in (*REPORTABLE_PROPOSAL_STATUSES, ProposalStatus.REPORTED):
-            raise api_error(AppError.PROPOSAL_NOT_REPORTABLE, f"status: {proposal.status.value}")
         if proposal.status in REPORTABLE_PROPOSAL_STATUSES:
-            proposal.status = ProposalStatus.REPORTED
+            # 신고는 입금 확인 후에만 가능하다. 입금 확인 후 취소와 같이 환불 대기로 보내고 환불을 만든다.
+            proposal.mark_refund_pending()
+            RefundService.create_pending(db, proposal, RefundReason.PROPOSAL_REPORTED)
             (
                 db.query(Offer)
                 .filter(Offer.proposal_id == proposal.id, Offer.status == OfferStatus.WAITING)
@@ -234,6 +236,9 @@ class ProposalReportService:
             ChatLifecycle.on_report_accepted(db, proposal.id)
             # 지원 이력이 없어 채팅방이 없으면 행님에게 기존 알림으로 알린다(NOTI-REQ-001).
             create_before_offer_notice(db, proposal, NotificationType.PROPOSAL_REPORTED)
+        elif not ProposalReportService._was_taken_down_by_report(db, proposal):
+            raise api_error(AppError.PROPOSAL_NOT_REPORTABLE, f"status: {proposal.status.value}")
+        # 이미 신고 승인으로 내려간 요청의 다른 신고는 신고 기록만 바꾼다.
         report.status = ProposalReportStatus.ACCEPTED
         report.reviewed_at = utcnow_naive()
         db.commit()
@@ -244,6 +249,24 @@ class ProposalReportService:
             report,
             question_text,
             reporter_name=reporter_names.get(report.reporter_id) or WITHDRAWN_USER_NAME,
+        )
+
+    @staticmethod
+    def _was_taken_down_by_report(db: Session, proposal: Proposal) -> bool:
+        """신고 승인으로 내려간 요청인지. 승인하면 요청이 환불 대기로 가므로 상태가 아니라 승인된 신고로 판단한다.
+
+        `REPORTED`는 2026-12-11 이전에 승인된 요청이다(마이그레이션 0040이 옮긴다).
+        """
+        if proposal.status == ProposalStatus.REPORTED:
+            return True
+        return (
+            db.query(ProposalReport.id)
+            .filter(
+                ProposalReport.proposal_id == proposal.id,
+                ProposalReport.status == ProposalReportStatus.ACCEPTED,
+            )
+            .first()
+            is not None
         )
 
     @staticmethod

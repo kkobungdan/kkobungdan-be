@@ -117,7 +117,7 @@ def list_proposal_reports(
     response_model=ApiResponse[AdminProposalReportResponse],
     summary="게시글 신고 승인 (관리자 전용)",
     description=(
-        "요청을 REPORTED로 내리고 대기 지원을 거절합니다. 대기 지원의 채팅방은 닫고 행님·꼬붕에게 "
+        "요청을 REFUND_PENDING으로 내리고 행님 환불(PENDING, reason=PROPOSAL_REPORTED)을 만들며 대기 지원을 거절합니다. 대기 지원의 채팅방은 닫고 행님·꼬붕에게 "
         "게시글 신고 승인 안내(시스템 채팅 PROPOSAL_REPORTED)를 남깁니다. 지원 이력이 없으면 행님에게 "
         "proposal_reported 알림을 보냅니다. 이미 내려간 요청의 신고를 승인하면 신고 기록만 바뀝니다."
     ),
@@ -489,7 +489,7 @@ def resolve_admin_dispute(
     response_model=ApiResponse[PageResponse[AdminRefundSummaryResponse]],
     summary="환불 목록 조회 (관리자 전용)",
     description=(
-        "입금 확인 후 취소 또는 분쟁 실패로 생성된 환불을 조회합니다. 식별자는 Refund ID입니다."
+        "입금 확인 후 취소, 분쟁 실패, 게시글 신고 승인으로 생성된 환불을 조회합니다. 식별자는 Refund ID입니다."
     ),
     responses={200: success_response(ADMIN_REFUND_PAGE_EXAMPLE)},
 )
