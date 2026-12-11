@@ -889,7 +889,7 @@ PROPOSAL_REPORT_PAGE_EXAMPLES = {
             id=2,
             status="ACCEPTED",
             reviewedAt=EXAMPLE_UPDATED_AT,
-            proposalStatus="REPORTED",
+            proposalStatus="REFUND_PENDING",
         )
     ),
 }

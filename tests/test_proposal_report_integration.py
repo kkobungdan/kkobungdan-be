@@ -6,6 +6,7 @@ from app.core.time import utcnow_naive
 from app.models.offer import Offer, OfferStatus
 from app.models.proposal import ProposalStatus
 from app.models.proposal_report import ProposalReport, ProposalReportReasonQuestion, ProposalReportStatus
+from app.models.refund import Refund, RefundReason, RefundStatus
 
 
 REASONS = (
@@ -134,7 +135,7 @@ def test_create_proposal_report_requires_detail_only_for_etc_reason(client, db, 
 
 
 @pytest.mark.scenario("PROPOSAL-TS-027")
-def test_accept_proposal_report_marks_proposal_reported_and_rejects_waiting_offers(client, db, factory, sample_user, admin_headers):
+def test_accept_proposal_report_moves_proposal_to_refund_and_rejects_waiting_offers(client, db, factory, sample_user, admin_headers):
     reason = seed_reasons(db)[0]
     proposal = factory.proposal(sample_user.id, ProposalStatus.OFFERED)
     waiting_runner = factory.user("01055550003")
@@ -155,9 +156,16 @@ def test_accept_proposal_report_marks_proposal_reported_and_rejects_waiting_offe
     assert response.status_code == 200
     assert response.json()["data"]["status"] == "ACCEPTED"
     db.refresh(proposal)
-    assert proposal.status == ProposalStatus.REPORTED
+    assert proposal.status == ProposalStatus.REFUND_PENDING
     offer = db.query(Offer).filter_by(proposal_id=proposal.id).one()
     assert offer.status == OfferStatus.REJECTED
+    # 신고는 입금 확인 후에만 가능하므로 승인하면 항상 환불한다.
+    refund = db.query(Refund).filter_by(proposal_id=proposal.id).one()
+    assert refund.status == RefundStatus.PENDING
+    assert refund.reason == RefundReason.PROPOSAL_REPORTED
+    assert refund.amount == proposal.errand_fee
+    assert refund.orderer_id == proposal.orderer_id
+    assert refund.mission_id is None
     public = client.get("/v1/proposal", headers=factory.headers_for(reporter))
     assert proposal.id not in {item["id"] for item in public.json()["data"]["content"]}
 
@@ -226,3 +234,109 @@ def test_report_creation_response_omits_reporter_name(client, db, factory, sampl
 
     assert response.status_code == 201
     assert response.json()["data"]["reporterName"] is None
+
+
+def add_report(db, proposal, reporter, reason, status=ProposalReportStatus.PENDING) -> ProposalReport:
+    report = ProposalReport(proposal_id=proposal.id, reporter_id=reporter.id, reason_question_id=reason.id, status=status)
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+@pytest.mark.scenario("PROPOSAL-TS-031")
+def test_report_refund_is_listed_and_completes_to_refunded(client, db, factory, sample_user, admin_headers):
+    reason = seed_reasons(db)[0]
+    proposal = factory.proposal(sample_user.id, ProposalStatus.POSTED)
+    report = add_report(db, proposal, factory.user("01055550011"), reason)
+    assert client.post(f"/v1/admin/proposal-reports/{report.id}/accept", headers=admin_headers).status_code == 200
+
+    listing = client.get("/v1/admin/refund", params={"status": "PENDING"}, headers=admin_headers)
+    assert listing.status_code == 200
+    items = [item for item in listing.json()["data"]["content"] if item["proposalId"] == proposal.id]
+    assert len(items) == 1
+    assert items[0]["reason"] == "PROPOSAL_REPORTED"
+    assert items[0]["proposalStatus"] == "REFUND_PENDING"
+
+    completed = client.post(
+        f"/v1/admin/refund/{items[0]['id']}/complete", json={"adminNote": "환불 완료"}, headers=admin_headers
+    )
+    assert completed.status_code == 200, completed.json()
+    db.refresh(proposal)
+    assert proposal.status == ProposalStatus.REFUNDED
+
+
+@pytest.mark.scenario("PROPOSAL-TS-032")
+def test_accepting_another_report_after_take_down_only_updates_report(client, db, factory, sample_user, admin_headers):
+    reason = seed_reasons(db)[0]
+    proposal = factory.proposal(sample_user.id, ProposalStatus.OFFERED)
+    first = add_report(db, proposal, factory.user("01055550012"), reason)
+    second = add_report(db, proposal, factory.user("01055550013"), reason)
+    assert client.post(f"/v1/admin/proposal-reports/{first.id}/accept", headers=admin_headers).status_code == 200
+
+    response = client.post(f"/v1/admin/proposal-reports/{second.id}/accept", headers=admin_headers)
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["data"]["status"] == "ACCEPTED"
+    db.refresh(proposal)
+    assert proposal.status == ProposalStatus.REFUND_PENDING
+    assert db.query(Refund).filter_by(proposal_id=proposal.id).count() == 1
+
+    # 행님이 직접 취소한 요청은 신고로 내려간 적이 없으므로 승인할 수 없다.
+    cancelled = factory.proposal(sample_user.id, ProposalStatus.REFUND_PENDING)
+    pending = add_report(db, cancelled, factory.user("01055550014"), reason)
+    rejected = client.post(f"/v1/admin/proposal-reports/{pending.id}/accept", headers=admin_headers)
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "PROPOSAL_NOT_REPORTABLE"
+
+
+def backfill_report_refunds(connection) -> None:
+    """배포 때 실행하는 데이터 마이그레이션(0040)의 백필 함수를 그대로 부른다."""
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0040_report_accept_refund.py"
+    spec = importlib.util.spec_from_file_location("report_accept_refund_migration", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.backfill_report_refunds(connection)
+
+
+@pytest.mark.scenario("PROPOSAL-TS-033")
+def test_backfill_refunds_for_reported_proposals(db, factory, sample_user):
+    from tests.conftest import TEST_ENGINE
+
+    reason = seed_reasons(db)[0]
+    reported = factory.proposal(sample_user.id, ProposalStatus.REPORTED, title="신고로 내려감")
+    report = add_report(db, reported, factory.user("01055550015"), reason, ProposalReportStatus.ACCEPTED)
+    report.reviewed_at = utcnow_naive().replace(microsecond=0)
+    db.commit()
+    reviewed_at = report.reviewed_at
+    no_report_row = factory.proposal(sample_user.id, ProposalStatus.REPORTED, title="신고 기록 없음")
+    already = factory.proposal(sample_user.id, ProposalStatus.REPORTED, title="환불 있음")
+    existing = factory.refund(already, reason=RefundReason.ADMIN_CANCELLED)
+    untouched = factory.proposal(sample_user.id, ProposalStatus.POSTED, title="공개 중")
+
+    for _ in range(2):  # 두 번 실행해도 결과가 같다
+        with TEST_ENGINE.begin() as connection:
+            backfill_report_refunds(connection)
+
+    db.rollback()
+    for proposal in (reported, no_report_row):
+        db.refresh(proposal)
+        assert proposal.status == ProposalStatus.REFUND_PENDING
+        refund = db.query(Refund).filter_by(proposal_id=proposal.id).one()
+        assert refund.status == RefundStatus.PENDING
+        assert refund.reason == RefundReason.PROPOSAL_REPORTED
+        assert refund.amount == proposal.errand_fee
+        assert refund.orderer_id == proposal.orderer_id
+        assert refund.mission_id is None
+    assert db.query(Refund).filter_by(proposal_id=reported.id).one().requested_at.replace(tzinfo=None) == reviewed_at
+
+    # 이미 환불이 있으면 건드리지 않는다.
+    db.refresh(already)
+    assert already.status == ProposalStatus.REPORTED
+    assert [r.id for r in db.query(Refund).filter_by(proposal_id=already.id).all()] == [existing.id]
+    db.refresh(untouched)
+    assert untouched.status == ProposalStatus.POSTED
+    assert db.query(Refund).filter_by(proposal_id=untouched.id).count() == 0

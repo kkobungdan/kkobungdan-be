@@ -18,6 +18,8 @@ class RefundReason(str, enum.Enum):
     ADMIN_CANCELLED = "ADMIN_CANCELLED"
     DISPUTE_FAILED = "DISPUTE_FAILED"
     PAYMENT_EXPIRED = "PAYMENT_EXPIRED"
+    # 게시글 신고 승인. 신고는 입금 확인 후(POSTED/OFFERED)에만 가능하므로 승인하면 항상 환불한다.
+    PROPOSAL_REPORTED = "PROPOSAL_REPORTED"
 
 
 class RefundStatus(str, enum.Enum):

@@ -54,6 +54,21 @@
 미션이 이미 `COMPLETED`, `PAID`, `FAILED`인 요청은 취소를 거절한다. 지급이 끝났거나 이미
 종결된 건을 되돌리지 않기 위해서다.
 
+### 게시글 신고 승인 (2026-12-11)
+
+신고는 공개 모집 중(`POSTED`/`OFFERED`)인 요청에만 할 수 있고, 두 상태 모두 입금 확인 후다.
+그래서 신고 승인은 입금 확인 후 취소와 같은 흐름을 탄다.
+
+| 승인 시점 | Proposal | Offer | Mission | Refund |
+|---|---|---|---|---|
+| `POSTED`/`OFFERED` | `REFUND_PENDING` | `WAITING` → `REJECTED` | 없음 | `PROPOSAL_REPORTED` |
+
+처음에는 요청을 `REPORTED`로만 내리고 환불을 만들지 않았다. 환불 완료는 요청이
+`REFUND_PENDING`일 때만 처리하므로, `REPORTED`를 지키려면 완료 경로를 하나 더 만들어야 했다.
+완료 경로를 두 벌 두지 않으려고 `REFUND_PENDING`으로 보낸다. 신고로 내려간 요청인지는 환불 사유와
+`ACCEPTED` 신고 기록으로 구분한다. 기존 `REPORTED` 요청은 마이그레이션 `0040`이 환불을 만들고
+`REFUND_PENDING`으로 옮겼다. `ProposalStatus.REPORTED`는 계약 호환을 위해 값만 남는다(TD-029).
+
 ### Refund 정본
 
 `refunds`를 환불 처리의 정본으로 둔다. 환불은 Proposal과 1:1이고, 수락 이후 환불이면
@@ -67,6 +82,7 @@ Mission을 선택적으로 참조한다. 관리자 환불 API의 `refundId`는 R
 | `ADMIN_CANCELLED` | 관리자가 요청 또는 미션 취소 | 관리자 취소 메모 |
 | `DISPUTE_FAILED` | 분쟁을 꼬붕 책임으로 판정 | 사용자가 제출한 분쟁 상세 사유. 기타 사유가 아니면 없을 수 있다 |
 | `PAYMENT_EXPIRED` | 입금 마감 24시간 경과로 자동 취소 | 없음 |
+| `PROPOSAL_REPORTED` | 관리자가 게시글 신고를 승인 | 없음 |
 
 Refund는 `REVIEW`, `PENDING`, `COMPLETED`, `VOIDED` 처리 상태와 요청·처리 시각, 처리 관리자
 및 메모를 기록한다. `PENDING`부터가 확정된 의무이고, 확정된 환불은 반려하지 않는다. Mission은 실행 결과인 `FAILED`를 유지하며 환불 완료
